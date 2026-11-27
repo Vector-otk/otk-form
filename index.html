@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Форма записи</title>
+<!-- Страница без данных производства: состояние линий бот передаёт в части адреса после «#», она на хостинг не отправляется.
+     Заполненная форма возвращается боту через Telegram (sendData); других запросов страница не делает. -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --card: var(--tg-theme-secondary-bg-color, #f1f2f4);
+    --text: var(--tg-theme-text-color, #16181c);
+    --hint: var(--tg-theme-hint-color, #6b7280);
+    --accent: var(--tg-theme-button-color, #2481cc);
+    --on-accent: var(--tg-theme-button-text-color, #ffffff);
+    --warn-bg: #fff4d6; --warn-text: #6b4e00; --err: #c0392b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 12px 16px 24px; }
+  .label { font-size: 13px; color: var(--hint); margin: 12px 0 4px; }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seg button { flex: 1 1 0; min-width: 64px; min-height: 44px; border: 1px solid transparent; border-radius: 10px;
+    background: var(--card); color: var(--text); font: inherit; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .info { margin-top: 8px; font-size: 14px; color: var(--hint); }
+  input[type="text"], input[type="time"] { width: 100%; min-height: 48px; padding: 8px 12px; font-size: 20px; border-radius: 10px;
+    border: 1px solid transparent; background: var(--card); color: var(--text); }
+  input:focus { outline: 2px solid var(--accent); }
+  input.bad { border-color: var(--err); }
+  .row { display: flex; gap: 8px; align-items: stretch; }
+  .row input { flex: 1; }
+  .small { min-height: 48px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--card); color: var(--text); font: inherit; }
+  #calc { margin-top: 8px; font-weight: 600; }
+  #warn { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 14px; }
+  #warn label { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-weight: 600; }
+  #warn input { width: 22px; height: 22px; }
+  #error { margin-top: 12px; color: var(--err); font-size: 14px; min-height: 20px; }
+  #send { width: 100%; min-height: 54px; margin-top: 8px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent);
+    font-family: inherit; font-size: 18px; font-weight: 600; }
+  #preview { margin-top: 12px; padding: 10px; border-radius: 10px; background: var(--card); font: 12px/1.5 ui-monospace, Consolas, monospace;
+    white-space: pre-wrap; word-break: break-all; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div id="nostate" hidden>
+    <p>Форма открыта без данных смены. Откройте её кнопкой «📝 Форма записи» в чате с ботом (команда /form пришлёт кнопку заново).</p>
+  </div>
+
+  <form id="f" autocomplete="off" novalidate>
+    <div class="label">Линия</div>
+    <div class="seg" id="lines"></div>
+    <div class="info" id="lineinfo"></div>
+
+    <div class="label">Что записываем</div>
+    <div class="seg" id="kinds"></div>
+
+    <div class="label">Как указать вес</div>
+    <div class="seg" id="modes"></div>
+
+    <div id="box-weight">
+      <div class="label">Вес 1 кв.м, кг</div>
+      <input type="text" inputmode="decimal" id="weight" placeholder="7,3">
+    </div>
+    <div id="box-mass">
+      <div class="label" id="mass-label">Масса</div>
+      <input type="text" inputmode="decimal" id="mass">
+    </div>
+
+    <div class="label">Контрольная длина хлыста, м</div>
+    <input type="text" inputmode="decimal" id="ctrl" placeholder="6,02">
+
+    <div id="box-sample">
+      <div class="label">Длина образца, м</div>
+      <input type="text" inputmode="decimal" id="sample" placeholder="0,25">
+    </div>
+
+    <div id="calc" aria-live="polite"></div>
+
+    <div class="label">Время события (пусто — сейчас)</div>
+    <div class="row">
+      <input type="time" id="time">
+      <button type="button" class="small" id="time-now">Сейчас</button>
+    </div>
+
+    <div id="warn" hidden>
+      <div id="warn-list"></div>
+      <label><input type="checkbox" id="ok"> Значения верны</label>
+    </div>
+
+    <div id="error" role="alert"></div>
+    <button type="submit" id="send">Отправить</button>
+    <div id="preview" hidden></div>
+  </form>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var tg = window.Telegram && window.Telegram.WebApp;
+  var inTelegram = !!(tg && tg.platform && tg.platform !== "unknown");
+  if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }
+
+  function readState() {
+    var raw = new URLSearchParams(location.hash.slice(1)).get("s") || new URLSearchParams(location.search).get("s");
+    if (!raw) return null;
+    try {
+      var bin = atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
+      var bytes = Uint8Array.from(bin, function (c) { return c.charCodeAt(0); });
+      var st = JSON.parse(new TextDecoder().decode(bytes));
+      return st && st.v === 1 && st.l && st.l.length ? st : null;
+    } catch (e) { return null; }
+  }
+
+  var st = readState();
+  var $ = function (id) { return document.getElementById(id); };
+  if (!st) { $("f").hidden = true; $("nostate").hidden = false; return; }
+
+  var KINDS = [["control", "Замер"], ["sample", "Образец"], ["peel", "На отрыв"]];
+  var MODES = [["weight", "Вес 1 кв.м"], ["mass", "По массе"]];
+  var sel = { line: st.l[0].n, kind: "control", mode: "weight" };
+  var ctrlTouched = false;
+
+  function line() { return st.l.filter(function (x) { return x.n === sel.line; })[0]; }
+  function isTitan(p) { return String(p || "").toLowerCase().indexOf("титан") === 0; }
+  function base(p) { return isTitan(p) ? "Титан" : String(p).toUpperCase().indexOf("ELESGO") === 0 ? "ELESGO" : "ПЛ"; }
+  function num(id) {
+    var t = $(id).value.trim().replace(",", ".");
+    if (!/^\d+(\.\d+)?$/.test(t)) return null;
+    var v = parseFloat(t);
+    return v > 0 ? v : null;
+  }
+  function ru(v, minDec) {
+    var s = (Math.round(v * 100) / 100).toFixed(2).replace(/0$/, "");
+    if (minDec === 2) s = (Math.round(v * 100) / 100).toFixed(2);
+    return s.replace(".", ",");
+  }
+  function massUnit() { return sel.kind === "control" ? st.mu[1] : st.mu[0]; }
+  function needSample() { return sel.kind !== "control" && (!isTitan(line().p) || sel.mode === "mass"); }
+
+  function weightValue() {
+    if (sel.mode === "weight") return num("weight");
+    var mass = num("mass"), len = sel.kind === "control" ? num("ctrl") : num("sample");
+    var width = parseFloat(line().w);
+    if (!mass || !len || !width) return null;
+    var kg = massUnit() === "г" ? mass / 1000 : mass;
+    return Math.round(kg / (len * width / 1000) * 10) / 10;
+  }
+
+  function warnings() {
+    var out = [], w = weightValue(), c = num("ctrl"), s = num("sample"), p = line().p;
+    var r = st.r[base(p)];
+    if (w !== null && r && (w < r[0] || w > r[1])) out.push("Вес " + ru(w) + " вне обычных значений (" + ru(r[0]) + "–" + ru(r[1]) + ")");
+    if (w !== null && base(p) !== "ELESGO" && w >= 10) out.push("Для этого типа ПД в журнале одна цифра перед запятой");
+    if (c !== null && (c < 4 || c > 7)) out.push("Контрольная длина " + ru(c, 2) + " м вне обычных значений (4,0–7,0)");
+    if (needSample() && s !== null && s > 1) out.push("Длина образца " + ru(s, 2) + " м больше обычной (до 1,0 м)");
+    return out;
+  }
+
+  function seg(boxId, items, current, onPick) {
+    var box = $(boxId);
+    box.textContent = "";
+    items.forEach(function (it) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = it[1];
+      b.setAttribute("aria-pressed", String(it[0] === current));
+      b.addEventListener("click", function () { onPick(it[0]); });
+      box.appendChild(b);
+    });
+  }
+
+  var lastWarnKey = "";
+  function refresh() {
+    var w = weightValue();
+    $("calc").textContent = sel.mode === "mass" && w !== null ? "Вес 1 кв.м: " + ru(w) + " кг (ширина " + line().w + " мм)" : "";
+    var list = warnings(), key = list.join("|");
+    if (key !== lastWarnKey) { $("ok").checked = false; lastWarnKey = key; }   // значения изменились - подтвердить заново
+    $("warn").hidden = list.length === 0;
+    $("warn-list").textContent = "";
+    list.forEach(function (t) { var d = document.createElement("div"); d.textContent = "⚠ " + t; $("warn-list").appendChild(d); });
+  }
+
+  function render() {
+    var l = line();
+    if (sel.kind === "peel" && isTitan(l.p)) sel.kind = "sample";      // на Титане образца на отрыв нет
+    seg("lines", st.l.map(function (x) { return [x.n, "Линия " + x.n]; }), sel.line, function (v) {
+      sel.line = v; ctrlTouched = false; render();
+    });
+    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)); }), sel.kind, function (v) { sel.kind = v; render(); });
+    seg("modes", MODES, sel.mode, function (v) { sel.mode = v; render(); });
+    $("lineinfo").textContent = [l.w, l.p, l.c, l.f ? "плёнка " + l.f : ""].filter(Boolean).join(" · ");
+    if (!ctrlTouched) $("ctrl").value = l.cl ? ru(l.cl, 2) : "";
+    $("box-weight").hidden = sel.mode !== "weight";
+    $("box-mass").hidden = sel.mode !== "mass";
+    $("box-sample").hidden = !needSample();
+    $("mass-label").textContent = (sel.kind === "control" ? "Масса хлыста, " : "Масса образца, ") + massUnit();
+    $("error").textContent = "";
+    refresh();
+  }
+
+  ["weight", "mass", "ctrl", "sample"].forEach(function (id) {
+    $(id).addEventListener("input", function () {
+      if (id === "ctrl") ctrlTouched = true;
+      $(id).classList.remove("bad");
+      $("error").textContent = "";
+      refresh();
+    });
+  });
+  $("time-now").addEventListener("click", function () { $("time").value = ""; });
+
+  var sent = false;
+  $("f").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    if (sent) return;
+    var required = [sel.mode === "weight" ? "weight" : "mass", "ctrl"];
+    if (needSample()) required.push("sample");
+    var bad = required.filter(function (id) { return num(id) === null; });
+    bad.forEach(function (id) { $(id).classList.add("bad"); });
+    if (bad.length) { $("error").textContent = "Заполните выделенные поля положительными числами."; return; }
+    if (warnings().length && !$("ok").checked) { $("error").textContent = "Проверьте значения и отметьте «Значения верны»."; return; }
+    var l = line();
+    var payload = {
+      v: 1, kind: sel.kind, line: sel.line, mode: sel.mode,
+      weight: sel.mode === "weight" ? num("weight") : null,
+      mass: sel.mode === "mass" ? num("mass") : null,
+      ctrl: num("ctrl"),
+      sample: needSample() ? num("sample") : null,
+      time: $("time").value || "",
+      ok: warnings().length ? $("ok").checked : false,
+      seen: { p: l.p, w: l.w }
+    };
+    var data = JSON.stringify(payload);
+    if (inTelegram) {
+      sent = true;
+      $("send").disabled = true;
+      tg.sendData(data);                       // Telegram передаёт данные боту и закрывает форму
+    } else {
+      $("preview").hidden = false;
+      $("preview").textContent = "Предпросмотр: вне Telegram данные не отправляются.\n" + data;
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
