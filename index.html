@@ -148,7 +148,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 02.12.2026, №6</div>
+  <div id="ver">Версия формы: 02.12.2026, №7</div>
 </main>
 
 <script>
@@ -209,8 +209,19 @@
   var KIND_NAME = { b: "брак", t: "технологический отход", e: "событие", p: "простой" };
   var BOBBIN_END = "конец бобины";
   function reasonItem(name) { return CAT.filter(function (r) { return r[0] === name; })[0] || null; }
-  function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && (r[1] === "b" || r[1] === "t") && !isTitan(line().p); }
-  function evAskFilm() { var r = reasonItem(sel.reason); return !!r && r[1] === "b" && !isTitan(line().p) && (!line().st || line().st === "lam"); }
+  // режим линии: идёт Титан или ПЛ с плёнкой (бот считает по типу ПД и записям переходов; на Титане про плёнку ничего не спрашиваем)
+  function titanMode() { var l = line(); return l.m ? l.m === "t" : isTitan(l.p); }
+  var TO_TITAN = "переход на Титан", FROM_TITAN = "переход с Титана на ПЛ";
+  // доступна ли причина на этой линии: на Титане нет причин про плёнку и «перехода на Титан»; на ПЛ нет «перехода с Титана на ПЛ»
+  function reasonAvailable(it) {
+    if (titanMode()) return !it[5] && it[0] !== TO_TITAN;
+    return it[0] !== FROM_TITAN;
+  }
+  function avail() { return CAT.filter(reasonAvailable); }
+  // причины, по которым ОТК пишут метры (it[4]): брак и технологический отход с плёнкой; протяжка, запуски, переходы - только время
+  function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && r[4] === 1 && !titanMode(); }
+  function evAskFilm() { var r = reasonItem(sel.reason); return !!r && r[1] === "b" && r[4] === 1 && !titanMode() && (!line().st || line().st === "lam"); }
+  function comboBase() { return titanMode() ? "заявку закончили" : BOBBIN_END; }
   function evMeters() {                                  // {len, pcs} или null (метры не нужны / позже / не заполнены)
     if (!evNeedMeters() || $("ev-later").checked) return null;
     var len = num("ev-len"), pcs = parseInt($("ev-pcs").value || "1", 10);
@@ -261,7 +272,10 @@
     var l = line();
     if (sel.kind === "peel" && isTitan(l.p)) sel.kind = "sample";      // на Титане образца на отрыв нет
     seg("lines", st.l.map(function (x) { return [x.n, "Линия " + x.n]; }), sel.line, function (v) {
-      sel.line = v; ctrlTouched = false; sel.film = null; render();
+      sel.line = v; ctrlTouched = false; sel.film = null; sel.combo = "";
+      var cur = reasonItem(sel.reason);
+      if (cur && !reasonAvailable(cur)) sel.reason = null;                   // на этой линии такой причины нет
+      render();
     });
     seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)); }), sel.kind, function (v) { sel.kind = v; render(); });
     seg("modes", MODES, sel.mode, function (v) { sel.mode = v; render(); });
@@ -291,7 +305,7 @@
   }
   function setReason(name) {
     var note = "";
-    if (name === "заявку закончили" && reasonItem(BOBBIN_END)) { name = BOBBIN_END; note = "заявку закончили"; }   // ТЗ 6.9: «конец бобины» с примечанием
+    if (name === "заявку закончили" && !titanMode() && reasonItem(BOBBIN_END)) { name = BOBBIN_END; note = "заявку закончили"; }   // ТЗ 6.9: на ПЛ - «конец бобины» с примечанием
     sel.reason = name; sel.film = null; sel.combo = ""; $("ev-search").value = ""; $("ev-list").hidden = true;
     clearEventFields();
     $("ev-note").value = note;
@@ -308,9 +322,11 @@
     $("ev-pick").hidden = !!sel.reason;
     $("ev-chosen-text").textContent = sel.reason ? sel.reason + " · " + KIND_NAME[r ? r[1] : "b"] : "";
     var q = $("ev-quick"); q.textContent = "";
-    CAT.slice(0, 14).forEach(function (it) { q.appendChild(chip(it[0])); });
-    $("box-combo").hidden = sel.reason !== BOBBIN_END;
-    seg("combo", [["", "Только конец бобины"], ["titan", "+ перешли на Титан"], ["pl", "+ перешли на ПЛ"], ["freeze", "+ линию морозят"]],
+    avail().slice(0, 14).forEach(function (it) { q.appendChild(chip(it[0])); });
+    $("box-combo").hidden = sel.reason !== comboBase();
+    // второе событие в то же время - названия точно как в справочнике «Типы брака»; переход - только в другой режим
+    seg("combo", [["", "Только это событие"]].concat(titanMode() ? [["pl", "+ " + FROM_TITAN]] : [["titan", "+ " + TO_TITAN]],
+                                                   [["freeze", "+ остановка линии (нет заявок)"]]),
         sel.combo, function (v) { sel.combo = v; renderEvent(); });
     $("box-film").hidden = !evAskFilm();
     seg("film", [["cut", "Плёнка срезана"], ["keep", "Ламинация продолжается"]], sel.film, function (v) {
@@ -323,7 +339,7 @@
     var t = $("ev-search").value.trim().toLowerCase(), box = $("ev-list");
     box.textContent = "";
     if (!t) { box.hidden = true; return; }
-    var found = CAT.filter(function (it) { return it[0].toLowerCase().indexOf(t) >= 0; }).slice(0, 30);
+    var found = avail().filter(function (it) { return it[0].toLowerCase().indexOf(t) >= 0; }).slice(0, 30);
     found.forEach(function (it) {
       var b = document.createElement("button");
       b.type = "button";
@@ -418,7 +434,7 @@
       v: 1, kind: "event", line: sel.line, reason: sel.reason,
       meters: m ? m.len : null, pieces: m ? m.pcs : null, later: later,
       film: evAskFilm() ? sel.film : null, note: $("ev-note").value.trim(),
-      combo: sel.reason === BOBBIN_END ? sel.combo : "",
+      combo: sel.reason === comboBase() ? sel.combo : "",
       time: timeMode === "custom" ? $("time").value : "",
       ok: warnings().length ? $("ok").checked : false,
       seen: { p: l.p, w: l.w }
