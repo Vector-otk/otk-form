@@ -8,6 +8,7 @@
 <!-- Страница без данных производства: состояние линий бот передаёт в части адреса после «#», она на хостинг не отправляется.
      Заполненная форма возвращается боту через Telegram (sendData); других запросов страница не делает. -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="reasons.js" charset="utf-8"></script>
 <style>
   :root {
     --bg: var(--tg-theme-bg-color, #ffffff);
@@ -37,6 +38,20 @@
   .small[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
   input.dim { color: var(--hint); }
   .row.bad input, .row.bad .small { outline: 2px solid var(--err); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { min-height: 40px; padding: 6px 12px; border: 0; border-radius: 20px; background: var(--card); color: var(--text);
+    font: inherit; font-size: 15px; }
+  #ev-list { max-height: 38vh; overflow-y: auto; margin-top: 6px; border-radius: 10px; }
+  #ev-list button { display: block; width: 100%; text-align: left; min-height: 44px; padding: 8px 12px; border: 0;
+    border-bottom: 1px solid var(--bg); background: var(--card); color: var(--text); font: inherit; }
+  #ev-list small { color: var(--hint); }
+  #ev-chosen { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 14px;
+    border-radius: 10px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  #ev-chosen button { border: 0; background: transparent; color: inherit; font-size: 20px; min-width: 44px; min-height: 44px; }
+  .chk { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 15px; }
+  .chk input { width: 22px; height: 22px; }
+  #rv-warn { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
+  .seg.bad button { outline: 2px solid var(--err); }
   #calc { margin-top: 8px; font-weight: 600; }
   #warn { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 14px; }
   #warn label { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-weight: 600; }
@@ -64,6 +79,7 @@
     <div class="label">Что записываем</div>
     <div class="seg" id="kinds"></div>
 
+    <div id="box-meas">
     <div class="label">Как указать вес</div>
     <div class="seg" id="modes"></div>
 
@@ -85,6 +101,36 @@
     </div>
 
     <div id="calc" aria-live="polite"></div>
+    </div>
+
+    <div id="box-event" hidden>
+      <div id="rv-warn" hidden></div>
+      <div class="label">Причина</div>
+      <div id="ev-chosen" hidden><span id="ev-chosen-text"></span><button type="button" id="ev-clear" aria-label="Сбросить причину">✕</button></div>
+      <div id="ev-pick">
+        <div class="chips" id="ev-quick"></div>
+        <input type="text" id="ev-search" placeholder="Найти другую причину" autocomplete="off" style="margin-top:8px">
+        <div id="ev-list" hidden></div>
+      </div>
+      <div id="box-combo" hidden>
+        <div class="label">Что ещё сделали</div>
+        <div class="seg" id="combo"></div>
+      </div>
+      <div id="box-film" hidden>
+        <div class="label">Плёнка при браке</div>
+        <div class="seg" id="film"></div>
+      </div>
+      <div id="box-meters" hidden>
+        <div class="label">Метры: длина отрезка, м и число отрезков</div>
+        <div class="row">
+          <input type="text" inputmode="decimal" id="ev-len" placeholder="1,2">
+          <input type="text" inputmode="numeric" id="ev-pcs" placeholder="1" maxlength="3" style="max-width:110px">
+        </div>
+        <label class="chk"><input type="checkbox" id="ev-later"> Метры измерю позже</label>
+      </div>
+      <div class="label">Примечание (по желанию)</div>
+      <input type="text" id="ev-note" maxlength="200" autocomplete="off">
+    </div>
 
     <div class="label">Время события</div>
     <div class="row" id="time-row">
@@ -102,7 +148,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 02.12.2026, №5</div>
+  <div id="ver">Версия формы: 02.12.2026, №6</div>
 </main>
 
 <script>
@@ -127,9 +173,9 @@
   var $ = function (id) { return document.getElementById(id); };
   if (!st) { $("f").hidden = true; $("nostate").hidden = false; return; }
 
-  var KINDS = [["control", "Замер"], ["sample", "Образец"], ["peel", "На отрыв"]];
+  var KINDS = [["control", "Замер"], ["sample", "Образец"], ["peel", "На отрыв"], ["event", "Событие"]];
   var MODES = [["weight", "Вес 1 кв.м"], ["mass", "По массе"]];
-  var sel = { line: st.l[0].n, kind: "control", mode: "weight" };
+  var sel = { line: st.l[0].n, kind: "control", mode: "weight", reason: null, film: null, combo: "" };
   var ctrlTouched = false;
 
   function line() { return st.l.filter(function (x) { return x.n === sel.line; })[0]; }
@@ -158,7 +204,26 @@
     return Math.round(kg / (len * width / 1000) * 100) / 100;
   }
 
+  // ---- события: справочник причин из reasons.js (название, вид b/t/e/p, окончание обязательно, частота)
+  var CAT = (window.REASONS && window.REASONS.items) || [];
+  var KIND_NAME = { b: "брак", t: "технологический отход", e: "событие", p: "простой" };
+  var BOBBIN_END = "конец бобины";
+  function reasonItem(name) { return CAT.filter(function (r) { return r[0] === name; })[0] || null; }
+  function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && (r[1] === "b" || r[1] === "t") && !isTitan(line().p); }
+  function evAskFilm() { var r = reasonItem(sel.reason); return !!r && r[1] === "b" && !isTitan(line().p) && (!line().st || line().st === "lam"); }
+  function evMeters() {                                  // {len, pcs} или null (метры не нужны / позже / не заполнены)
+    if (!evNeedMeters() || $("ev-later").checked) return null;
+    var len = num("ev-len"), pcs = parseInt($("ev-pcs").value || "1", 10);
+    return len === null || !(pcs >= 1 && pcs <= 500) ? null : { len: len, pcs: pcs };
+  }
+  function eventWarnings() {
+    var out = [], m = evMeters();
+    if (m && m.len * m.pcs > 10) out.push("Метров больше 10 (" + ru(m.len * m.pcs) + " м)");
+    return out;
+  }
+
   function warnings() {
+    if (sel.kind === "event") return eventWarnings();
     var out = [], w = weightValue(), c = num("ctrl"), s = num("sample"), p = line().p;
     var r = st.r[base(p)];
     if (w !== null && r && (w < r[0] || w > r[1])) out.push("Вес " + ru(w) + " вне обычных значений (" + ru(r[0]) + "–" + ru(r[1]) + ")");
@@ -183,7 +248,7 @@
 
   var lastWarnKey = "";
   function refresh() {
-    var w = weightValue();
+    var w = sel.kind === "event" ? null : weightValue();
     $("calc").textContent = sel.mode === "mass" && w !== null ? "Вес 1 кв.м: " + ru(w) + " кг (ширина " + line().w + " мм)" : "";
     var list = warnings(), key = list.join("|");
     if (key !== lastWarnKey) { $("ok").checked = false; lastWarnKey = key; }   // значения изменились - подтвердить заново
@@ -196,7 +261,7 @@
     var l = line();
     if (sel.kind === "peel" && isTitan(l.p)) sel.kind = "sample";      // на Титане образца на отрыв нет
     seg("lines", st.l.map(function (x) { return [x.n, "Линия " + x.n]; }), sel.line, function (v) {
-      sel.line = v; ctrlTouched = false; render();
+      sel.line = v; ctrlTouched = false; sel.film = null; render();
     });
     seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)); }), sel.kind, function (v) { sel.kind = v; render(); });
     seg("modes", MODES, sel.mode, function (v) { sel.mode = v; render(); });
@@ -206,13 +271,75 @@
     $("box-mass").hidden = sel.mode !== "mass";
     $("box-sample").hidden = !needSample();
     $("mass-label").textContent = (sel.kind === "control" ? "Масса хлыста, " : "Масса образца, ") + massUnit();
+    $("box-meas").hidden = sel.kind === "event";
+    $("box-event").hidden = sel.kind !== "event";
+    if (sel.kind === "event") renderEvent();
     $("error").textContent = "";
     hints();
     refresh();
   }
 
+  function chip(name) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = name;
+    b.addEventListener("click", function () { setReason(name); });
+    return b;
+  }
+  function clearEventFields() {                          // поля прежней причины не переходят к новой
+    ["ev-len", "ev-pcs", "ev-note"].forEach(function (id) { $(id).value = ""; $(id).classList.remove("bad"); });
+    $("ev-later").checked = false;
+  }
+  function setReason(name) {
+    var note = "";
+    if (name === "заявку закончили" && reasonItem(BOBBIN_END)) { name = BOBBIN_END; note = "заявку закончили"; }   // ТЗ 6.9: «конец бобины» с примечанием
+    sel.reason = name; sel.film = null; sel.combo = ""; $("ev-search").value = ""; $("ev-list").hidden = true;
+    clearEventFields();
+    $("ev-note").value = note;
+    $("error").textContent = "";
+    render();
+    if (evNeedMeters()) $("ev-len").focus();
+  }
+  function renderEvent() {
+    var r = reasonItem(sel.reason);
+    $("rv-warn").hidden = CAT.length > 0 && window.REASONS.v === st.rv;
+    $("rv-warn").textContent = CAT.length ? "Справочник причин в форме устарел: сообщите администратору, чтобы он обновил файл reasons.js."
+                                          : "Справочник причин не загрузился: закройте форму и откройте снова.";
+    $("ev-chosen").hidden = !sel.reason;
+    $("ev-pick").hidden = !!sel.reason;
+    $("ev-chosen-text").textContent = sel.reason ? sel.reason + " · " + KIND_NAME[r ? r[1] : "b"] : "";
+    var q = $("ev-quick"); q.textContent = "";
+    CAT.slice(0, 14).forEach(function (it) { q.appendChild(chip(it[0])); });
+    $("box-combo").hidden = sel.reason !== BOBBIN_END;
+    seg("combo", [["", "Только конец бобины"], ["titan", "+ перешли на Титан"], ["pl", "+ перешли на ПЛ"], ["freeze", "+ линию морозят"]],
+        sel.combo, function (v) { sel.combo = v; renderEvent(); });
+    $("box-film").hidden = !evAskFilm();
+    seg("film", [["cut", "Плёнка срезана"], ["keep", "Ламинация продолжается"]], sel.film, function (v) {
+      sel.film = v; $("film").classList.remove("bad"); renderEvent();
+    });
+    $("box-meters").hidden = !evNeedMeters();
+  }
+  $("ev-clear").addEventListener("click", function () { sel.reason = null; sel.film = null; sel.combo = ""; clearEventFields(); render(); });
+  $("ev-search").addEventListener("input", function () {
+    var t = $("ev-search").value.trim().toLowerCase(), box = $("ev-list");
+    box.textContent = "";
+    if (!t) { box.hidden = true; return; }
+    var found = CAT.filter(function (it) { return it[0].toLowerCase().indexOf(t) >= 0; }).slice(0, 30);
+    found.forEach(function (it) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = it[0] + " ";
+      var tag = document.createElement("small"); tag.textContent = KIND_NAME[it[1]]; b.appendChild(tag);
+      b.addEventListener("click", function () { setReason(it[0]); });
+      box.appendChild(b);
+    });
+    if (!found.length) { var d = document.createElement("div"); d.className = "info"; d.textContent = "Такой причины нет в справочнике журнала"; box.appendChild(d); }
+    box.hidden = false;
+  });
+  $("ev-search").addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
+  $("ev-later").addEventListener("change", function () { refresh(); });
+
   // Enter / «Далее» / «Перейти» на телефоне - к следующему полю: вес -> длина -> время. Отправляет только кнопка «Отправить»
-  var CHAIN = ["weight", "mass", "ctrl", "sample"];
+  var CHAIN = ["weight", "mass", "ctrl", "sample", "ev-len", "ev-pcs", "ev-note"];
   function chain() { return CHAIN.filter(function (id) { return !$(id).closest("[hidden]"); }); }
   function hints() {
     chain().forEach(function (id) { $(id).setAttribute("enterkeyhint", "next"); });   // у последнего числа тоже «Далее»: дальше идёт время
@@ -227,7 +354,7 @@
   });
   $("time").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); $("time").blur(); } });
 
-  ["weight", "mass", "ctrl", "sample"].forEach(function (id) {
+  ["weight", "mass", "ctrl", "sample", "ev-len", "ev-pcs", "ev-note"].forEach(function (id) {
     $(id).addEventListener("input", function () {
       if (id === "ctrl") ctrlTouched = true;
       $(id).classList.remove("bad");
@@ -256,6 +383,48 @@
   setInterval(function () { if (timeMode === "now") showTime(); }, 20000);   // пока выбрано «Сейчас», время в поле идёт вместе с часами
   showTime();
 
+  function timeChecked() {
+    if (timeMode !== null) return true;
+    $("time-row").classList.add("bad");
+    $("error").textContent = "Выберите время события: нажмите «Сейчас» или введите своё время.";
+    $("time-row").scrollIntoView({ block: "center", behavior: "smooth" });
+    return false;
+  }
+  function deliver(payload) {
+    var data = JSON.stringify(payload);
+    if (inTelegram) {
+      sent = true;
+      $("send").disabled = true;
+      tg.sendData(data);                       // Telegram передаёт данные боту и закрывает форму
+    } else {
+      $("preview").hidden = false;
+      $("preview").textContent = "Предпросмотр: вне Telegram данные не отправляются.\n" + data;
+    }
+  }
+  function submitEvent() {
+    var l = line(), fail = function (msg, el) { $("error").textContent = msg; if (el) { el.classList.add("bad"); el.focus(); } };
+    if (!sel.reason) return fail("Выберите причину: кнопкой или через поиск.");
+    var later = evNeedMeters() && $("ev-later").checked, m = evMeters();
+    if (evNeedMeters() && !later && !m) {
+      return fail("Укажите длину отрезка и число отрезков или отметьте «Метры измерю позже».", num("ev-len") === null ? $("ev-len") : $("ev-pcs"));
+    }
+    if (evAskFilm() && !sel.film) {
+      $("film").classList.add("bad");
+      return fail("Ответьте: плёнка срезана или ламинация продолжается.");
+    }
+    if (!timeChecked()) return;
+    if (warnings().length && !$("ok").checked) return fail("Проверьте значения и отметьте «Значения верны».");
+    deliver({
+      v: 1, kind: "event", line: sel.line, reason: sel.reason,
+      meters: m ? m.len : null, pieces: m ? m.pcs : null, later: later,
+      film: evAskFilm() ? sel.film : null, note: $("ev-note").value.trim(),
+      combo: sel.reason === BOBBIN_END ? sel.combo : "",
+      time: timeMode === "custom" ? $("time").value : "",
+      ok: warnings().length ? $("ok").checked : false,
+      seen: { p: l.p, w: l.w }
+    });
+  }
+
   var sent = false, fromButton = false;
   // Кнопка «Отправить» - не submit: ни Enter, ни «Перейти» на клавиатуре форму не отправят. Отправка - только нажатием кнопки.
   $("send").addEventListener("click", function () {
@@ -267,20 +436,16 @@
     if (!fromButton) return;
     fromButton = false;
     if (sent) return;
+    if (sel.kind === "event") return submitEvent();
     var required = [sel.mode === "weight" ? "weight" : "mass", "ctrl"];
     if (needSample()) required.push("sample");
     var bad = required.filter(function (id) { return num(id) === null; });
     bad.forEach(function (id) { $(id).classList.add("bad"); });
     if (bad.length) { $("error").textContent = "Заполните выделенные поля положительными числами."; return; }
-    if (timeMode === null) {
-      $("time-row").classList.add("bad");
-      $("error").textContent = "Выберите время события: нажмите «Сейчас» или введите своё время.";
-      $("time-row").scrollIntoView({ block: "center", behavior: "smooth" });
-      return;
-    }
+    if (!timeChecked()) return;
     if (warnings().length && !$("ok").checked) { $("error").textContent = "Проверьте значения и отметьте «Значения верны»."; return; }
     var l = line();
-    var payload = {
+    deliver({
       v: 1, kind: sel.kind, line: sel.line, mode: sel.mode,
       weight: sel.mode === "weight" ? num("weight") : null,
       mass: sel.mode === "mass" ? num("mass") : null,
@@ -289,16 +454,7 @@
       time: timeMode === "custom" ? $("time").value : "",
       ok: warnings().length ? $("ok").checked : false,
       seen: { p: l.p, w: l.w }
-    };
-    var data = JSON.stringify(payload);
-    if (inTelegram) {
-      sent = true;
-      $("send").disabled = true;
-      tg.sendData(data);                       // Telegram передаёт данные боту и закрывает форму
-    } else {
-      $("preview").hidden = false;
-      $("preview").textContent = "Предпросмотр: вне Telegram данные не отправляются.\n" + data;
-    }
+    });
   });
 
   render();
