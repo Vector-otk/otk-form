@@ -36,6 +36,7 @@
   .small { min-height: 48px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--card); color: var(--text); font: inherit; }
   .small[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
   input.dim { color: var(--hint); }
+  .row.bad input, .row.bad .small { outline: 2px solid var(--err); }
   #calc { margin-top: 8px; font-weight: 600; }
   #warn { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 14px; }
   #warn label { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-weight: 600; }
@@ -45,6 +46,7 @@
     font-family: inherit; font-size: 18px; font-weight: 600; }
   #preview { margin-top: 12px; padding: 10px; border-radius: 10px; background: var(--card); font: 12px/1.5 ui-monospace, Consolas, monospace;
     white-space: pre-wrap; word-break: break-all; }
+  #ver { margin-top: 20px; text-align: center; font-size: 12px; color: var(--hint); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -85,7 +87,7 @@
     <div id="calc" aria-live="polite"></div>
 
     <div class="label">Время события</div>
-    <div class="row">
+    <div class="row" id="time-row">
       <input type="time" id="time">
       <button type="button" class="small" id="time-now">Сейчас</button>
     </div>
@@ -99,6 +101,8 @@
     <button type="button" id="send">Отправить</button>
     <div id="preview" hidden></div>
   </form>
+  <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
+  <div id="ver">Версия формы: 02.12.2026, №5</div>
 </main>
 
 <script>
@@ -231,23 +235,25 @@
       refresh();
     });
   });
-  // Время события: «Сейчас» выбрано по умолчанию (кнопка синяя, в поле бледно показано текущее время; бот ставит время получения).
-  // Ввели своё время - «Сейчас» гаснет; нажали «Сейчас» - снова выбрано.
-  var timeNow = true;
+  // Время события - выбор обязателен. Нажали «Сейчас» - кнопка синяя, в поле бледно текущее время (бот ставит время получения).
+  // Ввели своё время в поле - «Сейчас» гаснет. Очистили поле - выбор сброшен.
+  var timeMode = null;                                  // null - не выбрано, "now", "custom"
   function clock() { var d = new Date(); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
   function showTime() {
-    $("time-now").setAttribute("aria-pressed", String(timeNow));
-    $("time").classList.toggle("dim", timeNow);
-    if (timeNow) $("time").value = clock();
+    $("time-now").setAttribute("aria-pressed", String(timeMode === "now"));
+    $("time").classList.toggle("dim", timeMode === "now");
+    if (timeMode === "now") $("time").value = clock();
+    $("time-row").classList.remove("bad");
   }
-  $("time-now").addEventListener("click", function () { timeNow = true; showTime(); });
+  $("time-now").addEventListener("click", function () { timeMode = "now"; $("error").textContent = ""; showTime(); });
   ["input", "change"].forEach(function (name) {
     $("time").addEventListener(name, function () {
-      timeNow = !$("time").value;                  // очистили поле - вернулось «Сейчас»
+      timeMode = $("time").value ? "custom" : null;
+      $("error").textContent = "";
       showTime();
     });
   });
-  setInterval(function () { if (timeNow) showTime(); }, 20000);   // пока выбрано «Сейчас», время в поле идёт вместе с часами
+  setInterval(function () { if (timeMode === "now") showTime(); }, 20000);   // пока выбрано «Сейчас», время в поле идёт вместе с часами
   showTime();
 
   var sent = false, fromButton = false;
@@ -266,6 +272,12 @@
     var bad = required.filter(function (id) { return num(id) === null; });
     bad.forEach(function (id) { $(id).classList.add("bad"); });
     if (bad.length) { $("error").textContent = "Заполните выделенные поля положительными числами."; return; }
+    if (timeMode === null) {
+      $("time-row").classList.add("bad");
+      $("error").textContent = "Выберите время события: нажмите «Сейчас» или введите своё время.";
+      $("time-row").scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
     if (warnings().length && !$("ok").checked) { $("error").textContent = "Проверьте значения и отметьте «Значения верны»."; return; }
     var l = line();
     var payload = {
@@ -274,7 +286,7 @@
       mass: sel.mode === "mass" ? num("mass") : null,
       ctrl: num("ctrl"),
       sample: needSample() ? num("sample") : null,
-      time: timeNow ? "" : ($("time").value || ""),
+      time: timeMode === "custom" ? $("time").value : "",
       ok: warnings().length ? $("ok").checked : false,
       seen: { p: l.p, w: l.w }
     };
