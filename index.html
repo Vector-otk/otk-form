@@ -26,7 +26,6 @@
   .seg button { flex: 1 1 0; min-width: 64px; min-height: 44px; border: 1px solid transparent; border-radius: 10px;
     background: var(--card); color: var(--text); font: inherit; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-  .seg.bad button { outline: 2px solid var(--err); }
   .info { margin-top: 8px; font-size: 14px; color: var(--hint); }
   input[type="text"], input[type="time"] { width: 100%; min-height: 48px; padding: 8px 12px; font-size: 20px; border-radius: 10px;
     border: 1px solid transparent; background: var(--card); color: var(--text); }
@@ -35,6 +34,8 @@
   .row { display: flex; gap: 8px; align-items: stretch; }
   .row input { flex: 1; }
   .small { min-height: 48px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--card); color: var(--text); font: inherit; }
+  .small[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  input.dim { color: var(--hint); }
   #calc { margin-top: 8px; font-weight: 600; }
   #warn { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 14px; }
   #warn label { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-weight: 600; }
@@ -84,12 +85,9 @@
     <div id="calc" aria-live="polite"></div>
 
     <div class="label">Время события</div>
-    <div class="seg" id="times">
-      <button type="button" id="t-now" aria-pressed="false">Сейчас</button>
-      <button type="button" id="t-custom" aria-pressed="false">Другое время</button>
-    </div>
-    <div id="box-time" hidden>
-      <input type="text" inputmode="numeric" id="time" maxlength="5" placeholder="например 14:35" autocomplete="off" style="margin-top:8px">
+    <div class="row">
+      <input type="time" id="time">
+      <button type="button" class="small" id="time-now">Сейчас</button>
     </div>
 
     <div id="warn" hidden>
@@ -209,47 +207,21 @@
     refresh();
   }
 
-  // Enter / «Далее» / «Перейти» на телефоне - к следующему числу; после последнего клавиатура убирается и виден выбор времени.
-  // Отправляет только кнопка «Отправить».
+  // Enter / «Далее» / «Перейти» на телефоне - к следующему полю: вес -> длина -> время. Отправляет только кнопка «Отправить»
   var CHAIN = ["weight", "mass", "ctrl", "sample"];
   function chain() { return CHAIN.filter(function (id) { return !$(id).closest("[hidden]"); }); }
   function hints() {
-    chain().forEach(function (id) { $(id).setAttribute("enterkeyhint", "next"); });
+    chain().forEach(function (id) { $(id).setAttribute("enterkeyhint", "next"); });   // у последнего числа тоже «Далее»: дальше идёт время
   }
   CHAIN.forEach(function (id) {
     $(id).addEventListener("keydown", function (ev) {
       if (ev.key !== "Enter") return;
       ev.preventDefault();
       var list = chain(), i = list.indexOf(id);
-      if (i >= 0 && i < list.length - 1) { $(list[i + 1]).focus(); return; }
-      $(id).blur();
-      $("times").scrollIntoView({ block: "center", behavior: "smooth" });
+      $(i >= 0 && i < list.length - 1 ? list[i + 1] : "time").focus();
     });
   });
-
-  // Время события: выбор обязателен - «Сейчас» или «Другое время» (тогда вводятся часы и минуты цифрами)
-  var timeMode = null;                                  // null - не выбрано, "now", "custom"
-  function timeValue() {                                // "ЧЧ:ММ" или null: принимает 1435, 14:35, 14.35, 807
-    var d = $("time").value.replace(/\D/g, "");
-    if (d.length < 3 || d.length > 4) return null;
-    var h = parseInt(d.slice(0, d.length - 2), 10), m = parseInt(d.slice(-2), 10);
-    if (h > 23 || m > 59) return null;
-    return (h < 10 ? "0" : "") + h + ":" + d.slice(-2);
-  }
-  function setTimeMode(m) {
-    timeMode = m;
-    $("t-now").setAttribute("aria-pressed", String(m === "now"));
-    $("t-custom").setAttribute("aria-pressed", String(m === "custom"));
-    $("box-time").hidden = m !== "custom";
-    $("times").classList.remove("bad");
-    $("error").textContent = "";
-    if (m === "custom") $("time").focus();
-  }
-  $("t-now").addEventListener("click", function () { setTimeMode("now"); });
-  $("t-custom").addEventListener("click", function () { setTimeMode("custom"); });
   $("time").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); $("time").blur(); } });
-  $("time").addEventListener("input", function () { $("time").classList.remove("bad"); $("error").textContent = ""; });
-  $("time").addEventListener("blur", function () { var v = timeValue(); if (v) $("time").value = v; });
 
   ["weight", "mass", "ctrl", "sample"].forEach(function (id) {
     $(id).addEventListener("input", function () {
@@ -259,6 +231,25 @@
       refresh();
     });
   });
+  // Время события: «Сейчас» выбрано по умолчанию (кнопка синяя, в поле бледно показано текущее время; бот ставит время получения).
+  // Ввели своё время - «Сейчас» гаснет; нажали «Сейчас» - снова выбрано.
+  var timeNow = true;
+  function clock() { var d = new Date(); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+  function showTime() {
+    $("time-now").setAttribute("aria-pressed", String(timeNow));
+    $("time").classList.toggle("dim", timeNow);
+    if (timeNow) $("time").value = clock();
+  }
+  $("time-now").addEventListener("click", function () { timeNow = true; showTime(); });
+  ["input", "change"].forEach(function (name) {
+    $("time").addEventListener(name, function () {
+      timeNow = !$("time").value;                  // очистили поле - вернулось «Сейчас»
+      showTime();
+    });
+  });
+  setInterval(function () { if (timeNow) showTime(); }, 20000);   // пока выбрано «Сейчас», время в поле идёт вместе с часами
+  showTime();
+
   var sent = false, fromButton = false;
   // Кнопка «Отправить» - не submit: ни Enter, ни «Перейти» на клавиатуре форму не отправят. Отправка - только нажатием кнопки.
   $("send").addEventListener("click", function () {
@@ -275,18 +266,6 @@
     var bad = required.filter(function (id) { return num(id) === null; });
     bad.forEach(function (id) { $(id).classList.add("bad"); });
     if (bad.length) { $("error").textContent = "Заполните выделенные поля положительными числами."; return; }
-    if (timeMode === null) {
-      $("times").classList.add("bad");
-      $("error").textContent = "Выберите время события: «Сейчас» или «Другое время».";
-      $("times").scrollIntoView({ block: "center", behavior: "smooth" });
-      return;
-    }
-    if (timeMode === "custom" && timeValue() === null) {
-      $("time").classList.add("bad");
-      $("error").textContent = "Введите время цифрами, например 1435 или 14:35.";
-      $("time").focus();
-      return;
-    }
     if (warnings().length && !$("ok").checked) { $("error").textContent = "Проверьте значения и отметьте «Значения верны»."; return; }
     var l = line();
     var payload = {
@@ -295,7 +274,7 @@
       mass: sel.mode === "mass" ? num("mass") : null,
       ctrl: num("ctrl"),
       sample: needSample() ? num("sample") : null,
-      time: timeMode === "custom" ? timeValue() : "",
+      time: timeNow ? "" : ($("time").value || ""),
       ok: warnings().length ? $("ok").checked : false,
       seen: { p: l.p, w: l.w }
     };
