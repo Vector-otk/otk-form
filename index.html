@@ -117,7 +117,7 @@
         <div class="seg" id="combo"></div>
       </div>
       <div id="box-film" hidden>
-        <div class="label">Плёнка при браке</div>
+        <div class="label">Плёнка при браке: выберите ответ</div>
         <div class="seg" id="film"></div>
       </div>
       <div id="box-meters" hidden>
@@ -148,7 +148,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 02.12.2026, №7</div>
+  <div id="ver">Версия формы: 02.12.2026, №8</div>
 </main>
 
 <script>
@@ -311,7 +311,9 @@
     $("ev-note").value = note;
     $("error").textContent = "";
     render();
-    if (evNeedMeters()) $("ev-len").focus();
+    // порядок ввода сверху вниз: сначала ответ про плёнку (его нельзя пропустить), потом метры
+    if (evAskFilm()) $("box-film").scrollIntoView({ block: "center", behavior: "smooth" });
+    else if (evNeedMeters()) $("ev-len").focus();
   }
   function renderEvent() {
     var r = reasonItem(sel.reason);
@@ -330,7 +332,8 @@
         sel.combo, function (v) { sel.combo = v; renderEvent(); });
     $("box-film").hidden = !evAskFilm();
     seg("film", [["cut", "Плёнка срезана"], ["keep", "Ламинация продолжается"]], sel.film, function (v) {
-      sel.film = v; $("film").classList.remove("bad"); renderEvent();
+      sel.film = v; $("film").classList.remove("bad"); $("error").textContent = ""; renderEvent();
+      if (evNeedMeters() && !$("ev-later").checked) $("ev-len").focus();            // ответили про плёнку - дальше метры
     });
     $("box-meters").hidden = !evNeedMeters();
   }
@@ -420,13 +423,15 @@
   function submitEvent() {
     var l = line(), fail = function (msg, el) { $("error").textContent = msg; if (el) { el.classList.add("bad"); el.focus(); } };
     if (!sel.reason) return fail("Выберите причину: кнопкой или через поиск.");
+    // проверяем сверху вниз, как заполняется форма: сначала плёнка, потом метры
+    if (evAskFilm() && !sel.film) {
+      $("film").classList.add("bad");
+      $("box-film").scrollIntoView({ block: "center", behavior: "smooth" });
+      return fail("Ответьте: плёнка срезана или ламинация продолжается.");
+    }
     var later = evNeedMeters() && $("ev-later").checked, m = evMeters();
     if (evNeedMeters() && !later && !m) {
       return fail("Укажите длину отрезка и число отрезков или отметьте «Метры измерю позже».", num("ev-len") === null ? $("ev-len") : $("ev-pcs"));
-    }
-    if (evAskFilm() && !sel.film) {
-      $("film").classList.add("bad");
-      return fail("Ответьте: плёнка срезана или ламинация продолжается.");
     }
     if (!timeChecked()) return;
     if (warnings().length && !$("ok").checked) return fail("Проверьте значения и отметьте «Значения верны».");
