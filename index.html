@@ -201,8 +201,28 @@
     $("box-sample").hidden = !needSample();
     $("mass-label").textContent = (sel.kind === "control" ? "Масса хлыста, " : "Масса образца, ") + massUnit();
     $("error").textContent = "";
+    hints();
     refresh();
   }
+
+  // Enter на телефоне - переход к следующему полю; отправляет только кнопка «Отправить»
+  var CHAIN = ["weight", "mass", "ctrl", "sample"];
+  function chain() { return CHAIN.filter(function (id) { return !$(id).closest("[hidden]"); }); }
+  function hints() {
+    var list = chain();
+    list.forEach(function (id, i) { $(id).setAttribute("enterkeyhint", i < list.length - 1 ? "next" : "done"); });
+  }
+  CHAIN.forEach(function (id) {
+    $(id).addEventListener("keydown", function (ev) {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      var list = chain(), i = list.indexOf(id);
+      if (i >= 0 && i < list.length - 1) { $(list[i + 1]).focus(); return; }
+      $(id).blur();                                   // последнее число: убрать клавиатуру и показать время и «Отправить»
+      $("time").scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  });
+  $("time").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); $("time").blur(); } });
 
   ["weight", "mass", "ctrl", "sample"].forEach(function (id) {
     $(id).addEventListener("input", function () {
