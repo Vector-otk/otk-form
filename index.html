@@ -94,7 +94,7 @@
     </div>
 
     <div id="error" role="alert"></div>
-    <button type="submit" id="send">Отправить</button>
+    <button type="button" id="send">Отправить</button>
     <div id="preview" hidden></div>
   </form>
 </main>
@@ -205,21 +205,18 @@
     refresh();
   }
 
-  // Enter на телефоне - переход к следующему полю; отправляет только кнопка «Отправить»
+  // Enter / «Далее» / «Перейти» на телефоне - к следующему полю: вес -> длина -> время. Отправляет только кнопка «Отправить»
   var CHAIN = ["weight", "mass", "ctrl", "sample"];
   function chain() { return CHAIN.filter(function (id) { return !$(id).closest("[hidden]"); }); }
   function hints() {
-    var list = chain();
-    list.forEach(function (id, i) { $(id).setAttribute("enterkeyhint", i < list.length - 1 ? "next" : "done"); });
+    chain().forEach(function (id) { $(id).setAttribute("enterkeyhint", "next"); });   // у последнего числа тоже «Далее»: дальше идёт время
   }
   CHAIN.forEach(function (id) {
     $(id).addEventListener("keydown", function (ev) {
       if (ev.key !== "Enter") return;
       ev.preventDefault();
       var list = chain(), i = list.indexOf(id);
-      if (i >= 0 && i < list.length - 1) { $(list[i + 1]).focus(); return; }
-      $(id).blur();                                   // последнее число: убрать клавиатуру и показать время и «Отправить»
-      $("time").scrollIntoView({ block: "center", behavior: "smooth" });
+      $(i >= 0 && i < list.length - 1 ? list[i + 1] : "time").focus();
     });
   });
   $("time").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); $("time").blur(); } });
@@ -234,9 +231,16 @@
   });
   $("time-now").addEventListener("click", function () { $("time").value = ""; });
 
-  var sent = false;
+  var sent = false, fromButton = false;
+  // Кнопка «Отправить» - не submit: ни Enter, ни «Перейти» на клавиатуре форму не отправят. Отправка - только нажатием кнопки.
+  $("send").addEventListener("click", function () {
+    fromButton = true;
+    $("f").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+  });
   $("f").addEventListener("submit", function (ev) {
     ev.preventDefault();
+    if (!fromButton) return;
+    fromButton = false;
     if (sent) return;
     var required = [sel.mode === "weight" ? "weight" : "mass", "ctrl"];
     if (needSample()) required.push("sample");
