@@ -39,6 +39,7 @@
   input.dim { color: var(--hint); }
   .row.bad input, .row.bad .small { outline: 2px solid var(--err); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip.next { box-shadow: inset 0 0 0 2px var(--accent); font-weight: 600; }
   .chip { min-height: 40px; padding: 6px 12px; border: 0; border-radius: 20px; background: var(--card); color: var(--text);
     font: inherit; font-size: 15px; }
   #ev-list { max-height: 38vh; overflow-y: auto; margin-top: 6px; border-radius: 10px; }
@@ -108,6 +109,11 @@
       <div class="label">Причина</div>
       <div id="ev-chosen" hidden><span id="ev-chosen-text"></span><button type="button" id="ev-clear" aria-label="Сбросить причину">✕</button></div>
       <div id="ev-pick">
+        <div id="ev-next-box" hidden>
+          <div class="label">Обычно дальше</div>
+          <div class="chips" id="ev-next"></div>
+          <div class="label">Другие причины</div>
+        </div>
         <div class="chips" id="ev-quick"></div>
         <input type="text" id="ev-search" placeholder="Найти другую причину" autocomplete="off" style="margin-top:8px">
         <div id="ev-list" hidden></div>
@@ -126,7 +132,6 @@
       </div>
       <div class="label">Примечание (по желанию)</div>
       <input type="text" id="ev-note" maxlength="200" autocomplete="off">
-      <div class="chips" style="margin-top:6px"><button type="button" class="chip" id="note-appl">+ заявку закончили</button></div>
     </div>
 
     <div class="label">Время события</div>
@@ -145,7 +150,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 02.12.2026, №9</div>
+  <div id="ver">Версия формы: 03.12.2026, №10</div>
 </main>
 
 <script>
@@ -315,8 +320,15 @@
     $("ev-chosen").hidden = !sel.reason;
     $("ev-pick").hidden = !!sel.reason;
     $("ev-chosen-text").textContent = sel.reason ? sel.reason + " · " + KIND_NAME[r ? r[1] : "b"] : "";
+    // «Обычно дальше» - что обычно записывают после последнего события линии (считает бот); остальные частые - ниже
+    var nx = (line().nx || []).map(reasonItem).filter(function (it) { return it && reasonAvailable(it); });
+    var nextNames = nx.map(function (it) { return it[0]; });
+    $("ev-next-box").hidden = !nx.length;
+    var nb = $("ev-next"); nb.textContent = "";
+    nx.forEach(function (it) { var b = chip(it[0]); b.classList.add("next"); nb.appendChild(b); });
     var q = $("ev-quick"); q.textContent = "";
-    avail().slice(0, 14).forEach(function (it) { q.appendChild(chip(it[0])); });
+    avail().filter(function (it) { return nextNames.indexOf(it[0]) < 0; }).slice(0, 14)
+      .forEach(function (it) { q.appendChild(chip(it[0])); });
     $("box-film").hidden = !evAskFilm();
     seg("film", [["cut", "Плёнка срезана"], ["keep", "Ламинация продолжается"]], sel.film, function (v) {
       sel.film = v; $("film").classList.remove("bad"); $("error").textContent = ""; renderEvent();
@@ -325,13 +337,6 @@
     $("box-meters").hidden = !evNeedMeters();
   }
   $("ev-clear").addEventListener("click", function () { sel.reason = null; sel.film = null; clearEventFields(); render(); });
-  // «заявку закончили» - информация, а не событие линии: пишется в примечание к событию (кнопка добавляет и убирает эту фразу)
-  $("note-appl").addEventListener("click", function () {
-    var note = $("ev-note"), phrase = "заявку закончили", t = note.value.trim();
-    if (t.indexOf(phrase) >= 0) t = t.replace(phrase, "").replace(/^[,\s]+|[,\s]+$/g, "").replace(/\s*,\s*,/g, ",");
-    else t = t ? t + ", " + phrase : phrase;
-    note.value = t;
-  });
   $("ev-search").addEventListener("input", function () {
     var t = $("ev-search").value.trim().toLowerCase(), box = $("ev-list");
     box.textContent = "";
