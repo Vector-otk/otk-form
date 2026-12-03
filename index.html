@@ -84,7 +84,7 @@
     <div class="seg" id="kinds"></div>
 
     <div id="box-meas">
-    <div class="label">Как указать вес</div>
+    <div class="label" id="modes-label">Как указать вес</div>
     <div class="seg" id="modes"></div>
 
     <div id="box-weight">
@@ -96,7 +96,7 @@
       <input type="text" inputmode="decimal" id="mass">
     </div>
 
-    <div class="label">Контрольная длина хлыста, м</div>
+    <div class="label" id="ctrl-label">Контрольная длина хлыста, м</div>
     <input type="text" inputmode="decimal" id="ctrl" placeholder="6,02">
 
     <div id="box-sample">
@@ -104,6 +104,7 @@
       <input type="text" inputmode="decimal" id="sample" placeholder="0,25">
     </div>
 
+    <div class="info" id="peel-note" hidden>📷 После отправки пришлите в чат фото проверки на отрыв — оно обязательно.</div>
     <div id="calc" aria-live="polite"></div>
     </div>
 
@@ -133,9 +134,10 @@
         </div>
         <label class="chk"><input type="checkbox" id="ev-later"> Метры измерю позже</label>
       </div>
-      <div class="label">Примечание (по желанию)</div>
-      <input type="text" id="ev-note" maxlength="200" autocomplete="off">
     </div>
+
+    <div class="label">Комментарий (по желанию)</div>
+    <input type="text" id="note" maxlength="200" autocomplete="off" placeholder="например: верхняя стенка тонкая">
 
     <div class="label">Время события</div>
     <div class="row" id="time-row">
@@ -153,7 +155,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 03.12.2026, №11</div>
+  <div id="ver">Версия формы: 03.12.2026, №13</div>
 </main>
 
 <script>
@@ -238,7 +240,8 @@
 
   function warnings() {
     if (sel.kind === "event") return eventWarnings();
-    var out = [], w = weightValue(), c = num("ctrl"), s = num("sample"), p = line().p;
+    var peel = sel.kind === "peel";
+    var out = [], w = peel ? null : weightValue(), c = peel ? null : num("ctrl"), s = num("sample"), p = line().p;
     var r = st.r[base(p)];
     if (w !== null && r && (w < r[0] || w > r[1])) out.push("Вес " + ru(w) + " вне обычных значений (" + ru(r[0]) + "–" + ru(r[1]) + ")");
     if (w !== null && base(p) !== "ELESGO" && w >= 10) out.push("Для этого типа ПД в журнале одна цифра перед запятой");
@@ -284,8 +287,12 @@
     seg("modes", MODES, sel.mode, function (v) { sel.mode = v; render(); });
     $("lineinfo").textContent = [l.w, l.p, l.c, l.f ? "плёнка " + l.f : ""].filter(Boolean).join(" · ");
     if (!ctrlTouched) $("ctrl").value = l.cl ? ru(l.cl, 2) : "";
-    $("box-weight").hidden = sel.mode !== "weight";
-    $("box-mass").hidden = sel.mode !== "mass";
+    // образец на отрыв (решение 03.12.2026): без веса и длины хлыста - только длина образца и фото в чат
+    var peel = sel.kind === "peel";
+    ["modes-label", "modes", "ctrl-label", "ctrl"].forEach(function (id) { $(id).hidden = peel; });
+    $("peel-note").hidden = !peel;
+    $("box-weight").hidden = peel || sel.mode !== "weight";
+    $("box-mass").hidden = peel || sel.mode !== "mass";
     $("box-sample").hidden = !needSample();
     $("mass-label").textContent = (sel.kind === "control" ? "Масса хлыста, " : "Масса образца, ") + massUnit();
     $("box-meas").hidden = sel.kind === "event";
@@ -303,7 +310,7 @@
     return b;
   }
   function clearEventFields() {                          // поля прежней причины не переходят к новой
-    ["ev-len", "ev-pcs", "ev-note"].forEach(function (id) { $(id).value = ""; $(id).classList.remove("bad"); });
+    ["ev-len", "ev-pcs"].forEach(function (id) { $(id).value = ""; $(id).classList.remove("bad"); });
     $("ev-later").checked = false;
   }
   function setReason(name) {
@@ -360,7 +367,7 @@
   $("ev-later").addEventListener("change", function () { refresh(); });
 
   // Enter / «Далее» / «Перейти» на телефоне - к следующему полю: вес -> длина -> время. Отправляет только кнопка «Отправить»
-  var CHAIN = ["weight", "mass", "ctrl", "sample", "ev-len", "ev-pcs", "ev-note"];
+  var CHAIN = ["weight", "mass", "ctrl", "sample", "ev-len", "ev-pcs", "note"];
   function chain() { return CHAIN.filter(function (id) { return !$(id).closest("[hidden]"); }); }
   function hints() {
     chain().forEach(function (id) { $(id).setAttribute("enterkeyhint", "next"); });   // у последнего числа тоже «Далее»: дальше идёт время
@@ -375,7 +382,7 @@
   });
   $("time").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); $("time").blur(); } });
 
-  ["weight", "mass", "ctrl", "sample", "ev-len", "ev-pcs", "ev-note"].forEach(function (id) {
+  ["weight", "mass", "ctrl", "sample", "ev-len", "ev-pcs", "note"].forEach(function (id) {
     $(id).addEventListener("input", function () {
       if (id === "ctrl") ctrlTouched = true;
       $(id).classList.remove("bad");
@@ -468,7 +475,7 @@
     deliver({
       v: 1, kind: "event", line: sel.line, reason: sel.reason,
       meters: m ? m.len : null, pieces: m ? m.pcs : null, later: later,
-      film: evAskFilm() ? sel.film : null, note: $("ev-note").value.trim(),
+      film: evAskFilm() ? sel.film : null, note: $("note").value.trim(),
       combo: "",
       time: timeMode === "custom" ? $("time").value : "",
       ok: warnings().length ? $("ok").checked : false,
@@ -488,7 +495,8 @@
     fromButton = false;
     if (sent) return;
     if (sel.kind === "event") return submitEvent();
-    var required = [sel.mode === "weight" ? "weight" : "mass", "ctrl"];
+    var peel = sel.kind === "peel";
+    var required = peel ? [] : [sel.mode === "weight" ? "weight" : "mass", "ctrl"];
     if (needSample()) required.push("sample");
     var bad = required.filter(function (id) { return num(id) === null; });
     bad.forEach(function (id) { $(id).classList.add("bad"); });
@@ -498,13 +506,14 @@
     var l = line();
     deliver({
       v: 1, kind: sel.kind, line: sel.line, mode: sel.mode,
-      weight: sel.mode === "weight" ? num("weight") : null,
-      mass: sel.mode === "mass" ? num("mass") : null,
-      ctrl: num("ctrl"),
+      weight: !peel && sel.mode === "weight" ? num("weight") : null,
+      mass: !peel && sel.mode === "mass" ? num("mass") : null,
+      ctrl: peel ? null : num("ctrl"),
       sample: needSample() ? num("sample") : null,
       time: timeMode === "custom" ? $("time").value : "",
       ok: warnings().length ? $("ok").checked : false,
-      seen: { p: l.p, w: l.w }
+      seen: { p: l.p, w: l.w },
+      note: $("note").value.trim()
     });
   });
 
