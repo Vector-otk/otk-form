@@ -113,6 +113,7 @@
       <div class="label">Причина</div>
       <div id="ev-chosen" hidden><span id="ev-chosen-text"></span><button type="button" id="ev-clear" aria-label="Сбросить причину">✕</button></div>
       <div id="ev-pick">
+        <div id="ev-last" class="info" hidden></div>
         <div id="ev-next-box" hidden>
           <div class="label">Обычно дальше</div>
           <div class="chips" id="ev-next"></div>
@@ -156,7 +157,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 03.12.2026, №14</div>
+  <div id="ver">Версия формы: 03.12.2026, №15</div>
 </main>
 
 <script>
@@ -336,7 +337,9 @@
     $("ev-pick").hidden = !!sel.reason;
     $("ev-chosen-text").textContent = sel.reason ? sel.reason + " · " + KIND_NAME[r ? r[1] : "b"] : "";
     // «Обычно дальше» - что обычно записывают после последнего события линии (считает бот); остальные частые - ниже
-    var nx = (line().nx || []).map(reasonItem).filter(function (it) { return it && reasonAvailable(it); });
+    $("ev-last").hidden = !line().le;
+    $("ev-last").textContent = line().le ? "Последнее на линии " + line().n + ": " + line().le : "";
+    var nx = (line().nx || []).map(reasonItem).filter(function (it) { return it && reasonAvailable(it); }).slice(0, 4);
     var nextNames = nx.map(function (it) { return it[0]; });
     $("ev-next-box").hidden = !nx.length;
     var nb = $("ev-next"); nb.textContent = "";
