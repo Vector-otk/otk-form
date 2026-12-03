@@ -104,7 +104,7 @@
       <input type="text" inputmode="decimal" id="sample" placeholder="0,25">
     </div>
 
-    <div class="info" id="peel-note" hidden>📷 После отправки пришлите в чат фото проверки на отрыв — оно обязательно.</div>
+    <div class="info" id="peel-note" hidden>📷 Фото проверки на отрыв обязательно: после отправки пришлите его в чат.</div>
     <div id="calc" aria-live="polite"></div>
     </div>
 
@@ -138,6 +138,7 @@
 
     <div class="label">Комментарий (по желанию)</div>
     <input type="text" id="note" maxlength="200" autocomplete="off" placeholder="например: верхняя стенка тонкая">
+    <label class="chk" id="photo-row"><input type="checkbox" id="photo"> 📷 Приложу фото</label>
 
     <div class="label">Время события</div>
     <div class="row" id="time-row">
@@ -155,7 +156,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 03.12.2026, №13</div>
+  <div id="ver">Версия формы: 03.12.2026, №14</div>
 </main>
 
 <script>
@@ -291,6 +292,10 @@
     var peel = sel.kind === "peel";
     ["modes-label", "modes", "ctrl-label", "ctrl"].forEach(function (id) { $(id).hidden = peel; });
     $("peel-note").hidden = !peel;
+    // фото (решение 03.12.2026): запись уйдёт в группу вместе с фото одним сообщением; на отрыв - фото обязательно
+    $("photo-row").hidden = sel.kind === "event";
+    if (peel) $("photo").checked = true;
+    $("photo").disabled = peel;
     $("box-weight").hidden = peel || sel.mode !== "weight";
     $("box-mass").hidden = peel || sel.mode !== "mass";
     $("box-sample").hidden = !needSample();
@@ -513,7 +518,8 @@
       time: timeMode === "custom" ? $("time").value : "",
       ok: warnings().length ? $("ok").checked : false,
       seen: { p: l.p, w: l.w },
-      note: $("note").value.trim()
+      note: $("note").value.trim(),
+      photo: peel || $("photo").checked
     });
   });
 
