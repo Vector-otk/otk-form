@@ -53,6 +53,7 @@
   .chk input { width: 22px; height: 22px; }
   #shift-over { margin-bottom: 8px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text);
     font-size: 14px; font-weight: 600; }
+  #meas-warn { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
   #rv-warn { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
   .seg.bad button { outline: 2px solid var(--err); }
   #calc { margin-top: 8px; font-weight: 600; }
@@ -84,6 +85,7 @@
     <div class="seg" id="kinds"></div>
 
     <div id="box-meas">
+    <div id="meas-warn" hidden></div>
     <div class="label" id="modes-label">Как указать вес</div>
     <div class="seg" id="modes"></div>
 
@@ -157,7 +159,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 03.12.2026, №15</div>
+  <div id="ver">Версия формы: 03.12.2026, №16</div>
 </main>
 
 <script>
@@ -302,6 +304,11 @@
     $("box-sample").hidden = !needSample();
     $("mass-label").textContent = (sel.kind === "control" ? "Масса хлыста, " : "Масса образца, ") + massUnit();
     $("box-meas").hidden = sel.kind === "event";
+    // «Учёт» считает замер и образец подтверждением годного выпуска: пока линия ждёт запуска - предупредить (не запрет)
+    $("meas-warn").hidden = sel.kind === "event" || !l.pw;
+    $("meas-warn").textContent = l.pw ? "На линии " + l.n + " последнее — " + (l.le || "событие без запуска") +
+      ", запуска продукции после этого нет. «Учёт» сочтёт замер годным выпуском без записи о запуске: если запуск был, " +
+      "сначала запишите его (вкладка «Событие»)." : "";
     $("box-event").hidden = sel.kind !== "event";
     if (sel.kind === "event") renderEvent();
     $("error").textContent = "";
@@ -327,6 +334,7 @@
     // порядок ввода сверху вниз: сначала ответ про плёнку (его нельзя пропустить), потом метры
     if (evAskFilm()) $("box-film").scrollIntoView({ block: "center", behavior: "smooth" });
     else if (evNeedMeters()) $("ev-len").focus();
+    else $("time-row").scrollIntoView({ block: "center", behavior: "smooth" });   // больше спрашивать нечего - сразу к времени
   }
   function renderEvent() {
     var r = reasonItem(sel.reason);
@@ -341,8 +349,18 @@
     $("ev-last").textContent = line().le ? "Последнее на линии " + line().n + ": " + line().le : "";
     var nx = (line().nx || []).map(reasonItem).filter(function (it) { return it && reasonAvailable(it); }).slice(0, 4);
     var nextNames = nx.map(function (it) { return it[0]; });
-    $("ev-next-box").hidden = !nx.length;
     var nb = $("ev-next"); nb.textContent = "";
+    if (line().mz) {                                     // после запуска продукции - первый замер (решение 03.12.2026)
+      var mz = document.createElement("button");
+      mz.type = "button"; mz.className = "chip next"; mz.textContent = "📏 Замер";
+      mz.addEventListener("click", function () {
+        sel.kind = "control"; sel.reason = null; render();
+        var first = sel.mode === "mass" ? $("mass") : $("weight");
+        if (first) first.focus();
+      });
+      nb.appendChild(mz);
+    }
+    $("ev-next-box").hidden = !nx.length && !line().mz;
     nx.forEach(function (it) { var b = chip(it[0]); b.classList.add("next"); nb.appendChild(b); });
     var q = $("ev-quick"); q.textContent = "";
     avail().filter(function (it) { return nextNames.indexOf(it[0]) < 0; }).slice(0, 14)
