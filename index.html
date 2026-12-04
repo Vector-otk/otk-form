@@ -168,7 +168,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 04.12.2026, №20</div>
+  <div id="ver">Версия формы: 04.12.2026, №21</div>
 </main>
 
 <script>
@@ -241,8 +241,10 @@
   // голая доска (решение 04.12.2026): по записям плёнки на линии нет - брак голой доски без метров и вопроса про плёнку,
   // замеров и образцов нет
   function bareLine() { return !titanMode() && !!line().nf; }
-  function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && r[4] === 1 && !titanMode() && !(bareLine() && r[1] === "b"); }
-  function evAskFilm() { var r = reasonItem(sel.reason); return !!r && r[1] === "b" && r[4] === 1 && !titanMode() && !bareLine(); }
+  // запуск ламинации после брака (старое название - «запуск после брака»): плёнка есть - метры отмотки, без вопроса о срезе
+  function isRestart(name) { var n = String(name || "").trim().toLowerCase(); return n === "запуск ламинации после брака" || n === "запуск после брака"; }
+  function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && r[4] === 1 && !titanMode() && !(bareLine() && r[1] === "b" && !isRestart(r[0])); }
+  function evAskFilm() { var r = reasonItem(sel.reason); return !!r && r[1] === "b" && r[4] === 1 && !titanMode() && !bareLine() && !isRestart(r[0]); }
   // запуск новой / начатой бобины: цвет и ширина плёнки бобины (решение 04.12.2026; списки - в reasons.js)
   var BOB = ["запуск новой бобины", "запуск начатой бобины"];
   var COLORS = (window.REASONS && window.REASONS.colors) || [], FILMS = (window.REASONS && window.REASONS.films) || [];
@@ -309,7 +311,7 @@
         sel.kind, function (v) { sel.kind = v; render(); });
     $("bare-info").hidden = !bareLine();
     $("bare-info").textContent = bareLine() ? "Плёнки на линии нет по записям: " + l.nf + ". Замеры и образцы не берутся, брак — " +
-      "голой доски, без метров. Если плёнка есть — сначала запишите «запуск начатой бобины» или «запуск новой бобины»." : "";
+      "голой доски, без метров. Если плёнку заправили — запишите «запуск ламинации после брака» или запуск бобины." : "";
     seg("modes", MODES, sel.mode, function (v) { sel.mode = v; render(); });
     $("lineinfo").textContent = [l.w, l.p, l.c, l.f ? "плёнка " + l.f : ""].filter(Boolean).join(" · ");
     // образец на отрыв (решение 03.12.2026): вес и длина хлыста - по желанию (не подставляем), длина образца и фото обязательны
