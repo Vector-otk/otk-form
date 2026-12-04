@@ -57,6 +57,7 @@
   #shift-over { margin-bottom: 8px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text);
     font-size: 14px; font-weight: 600; }
   #meas-warn { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
+  #bare-info { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
   #rv-warn { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
   .seg.bad button { outline: 2px solid var(--err); }
   #calc { margin-top: 8px; font-weight: 600; }
@@ -83,6 +84,7 @@
     <div class="label">Линия</div>
     <div class="seg" id="lines"></div>
     <div class="info" id="lineinfo"></div>
+    <div id="bare-info" hidden></div>
 
     <div class="label">Что записываем</div>
     <div class="seg" id="kinds"></div>
@@ -166,7 +168,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 04.12.2026, №19</div>
+  <div id="ver">Версия формы: 04.12.2026, №20</div>
 </main>
 
 <script>
@@ -236,9 +238,11 @@
   }
   function avail() { return CAT.filter(reasonAvailable); }
   // причины, по которым ОТК пишут метры (it[4]): брак и технологический отход с плёнкой; протяжка, запуски, переходы - только время
-  function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && r[4] === 1 && !titanMode(); }
-  // брак с метрами плёнки: плёнка на профиле была - спрашиваем всегда, и когда по записям линия прервана (04.12.2026)
-  function evAskFilm() { var r = reasonItem(sel.reason); return !!r && r[1] === "b" && r[4] === 1 && !titanMode(); }
+  // голая доска (решение 04.12.2026): по записям плёнки на линии нет - брак голой доски без метров и вопроса про плёнку,
+  // замеров и образцов нет
+  function bareLine() { return !titanMode() && !!line().nf; }
+  function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && r[4] === 1 && !titanMode() && !(bareLine() && r[1] === "b"); }
+  function evAskFilm() { var r = reasonItem(sel.reason); return !!r && r[1] === "b" && r[4] === 1 && !titanMode() && !bareLine(); }
   // запуск новой / начатой бобины: цвет и ширина плёнки бобины (решение 04.12.2026; списки - в reasons.js)
   var BOB = ["запуск новой бобины", "запуск начатой бобины"];
   var COLORS = (window.REASONS && window.REASONS.colors) || [], FILMS = (window.REASONS && window.REASONS.films) || [];
@@ -294,13 +298,18 @@
   function render() {
     var l = line();
     if (sel.kind === "peel" && isTitan(l.p)) sel.kind = "sample";      // на Титане образца на отрыв нет
+    if (bareLine()) sel.kind = "event";                                 // на голой доске - только события
     seg("lines", st.l.map(function (x) { return [x.n, "Линия " + x.n]; }), sel.line, function (v) {
       sel.line = v; ctrlTouched = false; sel.film = null;
       var cur = reasonItem(sel.reason);
       if (cur && !reasonAvailable(cur)) sel.reason = null;                   // на этой линии такой причины нет
       render();
     });
-    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)); }), sel.kind, function (v) { sel.kind = v; render(); });
+    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)) && !(bareLine() && k[0] !== "event"); }),
+        sel.kind, function (v) { sel.kind = v; render(); });
+    $("bare-info").hidden = !bareLine();
+    $("bare-info").textContent = bareLine() ? "Плёнки на линии нет по записям: " + l.nf + ". Замеры и образцы не берутся, брак — " +
+      "голой доски, без метров. Если плёнка есть — сначала запишите «запуск начатой бобины» или «запуск новой бобины»." : "";
     seg("modes", MODES, sel.mode, function (v) { sel.mode = v; render(); });
     $("lineinfo").textContent = [l.w, l.p, l.c, l.f ? "плёнка " + l.f : ""].filter(Boolean).join(" · ");
     // образец на отрыв (решение 03.12.2026): вес и длина хлыста - по желанию (не подставляем), длина образца и фото обязательны
