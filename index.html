@@ -168,7 +168,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 04.12.2026, №22</div>
+  <div id="ver">Версия формы: 04.12.2026, №23</div>
 </main>
 
 <script>
@@ -240,9 +240,24 @@
   // причины, по которым ОТК пишут метры (it[4]): брак и технологический отход с плёнкой; протяжка, запуски, переходы - только время
   // голая доска (решение 04.12.2026): по записям плёнки на линии нет - брак голой доски без метров и вопроса про плёнку,
   // замеров и образцов нет
-  // голая доска сейчас; время события указано своё - состояние на то время проверит бот (решение 04.12.2026)
-  function bareNow() { return !titanMode() && !!line().nf; }
-  function bareLine() { return bareNow() && timeMode !== "custom"; }
+  // голая доска: сейчас - line().nf; указано своё время - по шагам sp (состояние линии на то время, как решает бот, 04.12.2026)
+  function pad2(x) { return ("0" + x).slice(-2); }
+  function customKey() {                       // своё время ЧЧ:ММ -> «ГГГГ-ММ-ДД ЧЧ:ММ» внутри смены (ночь - через полночь)
+    var v = $("time").value;
+    if (timeMode !== "custom" || !/^\d\d:\d\d$/.test(v) || !st.se) return "";
+    var e = new Date(st.se), s = new Date(e.getTime() - 12 * 3600e3), d = new Date(s.getTime());
+    d.setHours(+v.slice(0, 2), +v.slice(3, 5), 0, 0);
+    if (s.getHours() >= 12 && d.getTime() < s.getTime() - 2 * 3600e3) d = new Date(d.getTime() + 864e5);
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+  function nfAt() {
+    var l = line(), k = customKey();
+    if (!k) return l.nf || "";
+    var nf = "";
+    (l.sp || []).forEach(function (x) { if (x[0] <= k) nf = x[1]; });
+    return nf;
+  }
+  function bareLine() { return !titanMode() && !!nfAt(); }
   // запуск ламинации после брака (старое название - «запуск после брака»): плёнка есть - метры отмотки, без вопроса о срезе
   function isRestart(name) { var n = String(name || "").trim().toLowerCase(); return n === "запуск ламинации после брака" || n === "запуск после брака"; }
   function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && r[4] === 1 && !titanMode() && !(bareLine() && r[1] === "b" && !isRestart(r[0])); }
@@ -311,12 +326,11 @@
     });
     seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)) && !(bareLine() && k[0] !== "event"); }),
         sel.kind, function (v) { sel.kind = v; render(); });
-    $("bare-info").hidden = !bareNow();
-    $("bare-info").textContent = !bareNow() ? "" : bareLine() ? "Плёнки на линии нет по записям: " + l.nf + ". Замеры и образцы " +
-      "не берутся, брак — голой доски, без метров. Если плёнку заправили — запишите «запуск ламинации после брака» или запуск " +
-      "бобины. Запись задним числом — сначала укажите время события внизу." :
-      "Плёнки на линии сейчас нет (" + l.nf + "), но указано своё время события: бот проверит, была ли плёнка в это время. " +
-      "Если не было — метры и ответ про плёнку не учтутся, брак запишется как брак голой доски.";
+    var own = customKey();
+    $("bare-info").hidden = !bareLine();
+    $("bare-info").textContent = !bareLine() ? "" : (own ? "На " + own.slice(11) + " плёнки" : "Плёнки") + " на линии нет по записям: " +
+      nfAt() + ". Замеры и образцы не берутся, брак — голой доски, без метров. Если плёнку заправили — запишите «запуск " +
+      "ламинации после брака» или запуск бобины." + (own ? "" : " Запись задним числом — сначала укажите время события внизу.");
     seg("modes", MODES, sel.mode, function (v) { sel.mode = v; render(); });
     $("lineinfo").textContent = [l.w, l.p, l.c, l.f ? "плёнка " + l.f : ""].filter(Boolean).join(" · ");
     // образец на отрыв (решение 03.12.2026): вес и длина хлыста - по желанию (не подставляем), длина образца и фото обязательны
@@ -478,7 +492,7 @@
   $("time-now").addEventListener("click", function () {
     var was = timeMode;
     timeMode = "now"; $("error").textContent = ""; showTime();
-    if (was === "custom" && bareNow()) render();
+    if (was === "custom") render();
   });
   ["input", "change"].forEach(function (name) {
     $("time").addEventListener(name, function () {
@@ -486,7 +500,7 @@
       timeMode = $("time").value ? "custom" : null;
       $("error").textContent = "";
       showTime();
-      if ((was === "custom") !== (timeMode === "custom") && bareNow()) render();   // голая доска: своё время меняет поля формы
+      if (was === "custom" || timeMode === "custom") render();       // своё время - состояние линии на то время
     });
   });
   setInterval(function () { if (timeMode === "now") showTime(); }, 20000);   // пока выбрано «Сейчас», время в поле идёт вместе с часами
