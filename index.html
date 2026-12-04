@@ -168,7 +168,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 04.12.2026, №23</div>
+  <div id="ver">Версия формы: 04.12.2026, №24</div>
 </main>
 
 <script>
@@ -258,6 +258,14 @@
     return nf;
   }
   function bareLine() { return !titanMode() && !!nfAt(); }
+  function nsAt() {                            // линия стоит (сейчас или на своё время): замеров и образцов нет (04.12.2026)
+    var l = line(), k = customKey();
+    if (!k) return l.ns || "";
+    var ns = "";
+    (l.sp || []).forEach(function (x) { if (x[0] <= k) ns = x[2] || ""; });
+    return ns;
+  }
+  function onlyEvents() { return bareLine() || !!nsAt(); }
   // запуск ламинации после брака (старое название - «запуск после брака»): плёнка есть - метры отмотки, без вопроса о срезе
   function isRestart(name) { var n = String(name || "").trim().toLowerCase(); return n === "запуск ламинации после брака" || n === "запуск после брака"; }
   function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && r[4] === 1 && !titanMode() && !(bareLine() && r[1] === "b" && !isRestart(r[0])); }
@@ -317,20 +325,23 @@
   function render() {
     var l = line();
     if (sel.kind === "peel" && isTitan(l.p)) sel.kind = "sample";      // на Титане образца на отрыв нет
-    if (bareLine()) sel.kind = "event";                                 // на голой доске - только события
+    if (onlyEvents()) sel.kind = "event";                               // на голой доске и на остановке - только события
     seg("lines", st.l.map(function (x) { return [x.n, "Линия " + x.n]; }), sel.line, function (v) {
       sel.line = v; ctrlTouched = false; sel.film = null;
       var cur = reasonItem(sel.reason);
       if (cur && !reasonAvailable(cur)) sel.reason = null;                   // на этой линии такой причины нет
       render();
     });
-    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)) && !(bareLine() && k[0] !== "event"); }),
+    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)) && !(onlyEvents() && k[0] !== "event"); }),
         sel.kind, function (v) { sel.kind = v; render(); });
     var own = customKey();
-    $("bare-info").hidden = !bareLine();
-    $("bare-info").textContent = !bareLine() ? "" : (own ? "На " + own.slice(11) + " плёнки" : "Плёнки") + " на линии нет по записям: " +
+    var later = own ? "" : " Запись задним числом — сначала укажите время события внизу.";
+    $("bare-info").hidden = !onlyEvents();
+    $("bare-info").textContent = nsAt() ? "Линия " + (own ? "на " + own.slice(11) + " " : "") + "стоит по записям: " + nsAt() +
+      ". Замеры и образцы не берутся. Если линию запустили — сначала запишите запуск." + later :
+      !bareLine() ? "" : (own ? "На " + own.slice(11) + " плёнки" : "Плёнки") + " на линии нет по записям: " +
       nfAt() + ". Замеры и образцы не берутся, брак — голой доски, без метров. Если плёнку заправили — запишите «запуск " +
-      "ламинации после брака» или запуск бобины." + (own ? "" : " Запись задним числом — сначала укажите время события внизу.");
+      "ламинации после брака» или запуск бобины." + later;
     seg("modes", MODES, sel.mode, function (v) { sel.mode = v; render(); });
     $("lineinfo").textContent = [l.w, l.p, l.c, l.f ? "плёнка " + l.f : ""].filter(Boolean).join(" · ");
     // образец на отрыв (решение 03.12.2026): вес и длина хлыста - по желанию (не подставляем), длина образца и фото обязательны
