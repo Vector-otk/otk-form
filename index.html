@@ -115,6 +115,18 @@
     <div id="calc" aria-live="polite"></div>
     </div>
 
+    <div id="box-state" hidden>
+      <div class="label">Что идёт на линии сейчас</div>
+      <div class="seg" id="st-seg"></div>
+      <div id="st-reason-box" hidden>
+        <div class="label" id="st-reason-label">Причина</div>
+        <select id="st-reason"></select>
+      </div>
+      <div class="info" id="st-note">Это служебная запись: в журнал производства она не попадает, бот лишь поправит своё
+        представление о линии. Если событие было, а в журнале его нет (запуск бобины, срез плёнки, остановка), запишите его
+        во вкладке «Событие» со своим временем.</div>
+    </div>
+
     <div id="box-event" hidden>
       <div id="rv-warn" hidden></div>
       <div class="label">Причина</div>
@@ -168,7 +180,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 04.12.2026, №24</div>
+  <div id="ver">Версия формы: 07.12.2026, №26</div>
 </main>
 
 <script>
@@ -193,9 +205,9 @@
   var $ = function (id) { return document.getElementById(id); };
   if (!st) { $("f").hidden = true; $("nostate").hidden = false; return; }
 
-  var KINDS = [["control", "Замер"], ["sample", "Образец"], ["peel", "На отрыв"], ["event", "Событие"]];
+  var KINDS = [["control", "Замер"], ["sample", "Образец"], ["peel", "На отрыв"], ["event", "Событие"], ["state", "Состояние линии"]];
   var MODES = [["weight", "Вес 1 кв.м"], ["mass", "По массе"]];
-  var sel = { line: st.l[0].n, kind: "control", mode: "weight", reason: null, film: null };
+  var sel = { line: st.l[0].n, kind: "control", mode: "weight", reason: null, film: null, state: null, stReason: null };
   var ctrlTouched = false;
 
   function line() { return st.l.filter(function (x) { return x.n === sel.line; })[0]; }
@@ -269,6 +281,13 @@
   // запуск ламинации после брака (старое название - «запуск после брака»): плёнка есть - метры отмотки, без вопроса о срезе
   function isRestart(name) { var n = String(name || "").trim().toLowerCase(); return n === "запуск ламинации после брака" || n === "запуск после брака"; }
   function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && r[4] === 1 && !titanMode() && !(bareLine() && r[1] === "b" && !isRestart(r[0])); }
+  // Титан: про причину брака спрашиваем «Пошёл брак / Идёт годный» (решение 07.12.2026; причины - как в боте)
+  function evAskTitan() {
+    var r = reasonItem(sel.reason);
+    if (!r || r[1] !== "b" || !titanMode()) return false;
+    var n = String(r[0]).trim().toLowerCase();
+    return n.indexOf("брак") < 0 && !/^(запуск|замена|смена|протяжка|пленку|сняли)/.test(n);
+  }
   function evAskFilm() { var r = reasonItem(sel.reason); return !!r && r[1] === "b" && r[4] === 1 && !titanMode() && !bareLine() && !isRestart(r[0]); }
   // запуск новой / начатой бобины: цвет и ширина плёнки бобины (решение 04.12.2026; списки - в reasons.js)
   var BOB = ["запуск новой бобины", "запуск начатой бобины"];
@@ -288,6 +307,7 @@
   }
 
   function warnings() {
+    if (sel.kind === "state") return [];
     if (sel.kind === "event") return eventWarnings();
     var out = [], w = weightValue(), c = num("ctrl"), s = num("sample"), p = line().p;
     var r = st.r[base(p)];
@@ -313,7 +333,7 @@
 
   var lastWarnKey = "";
   function refresh() {
-    var w = sel.kind === "event" ? null : weightValue();
+    var w = sel.kind === "event" || sel.kind === "state" ? null : weightValue();
     $("calc").textContent = sel.mode === "mass" && w !== null ? "Вес 1 кв.м: " + ru(w) + " кг (ширина " + line().w + " мм)" : "";
     var list = warnings(), key = list.join("|");
     if (key !== lastWarnKey) { $("ok").checked = false; lastWarnKey = key; }   // значения изменились - подтвердить заново
@@ -325,14 +345,14 @@
   function render() {
     var l = line();
     if (sel.kind === "peel" && isTitan(l.p)) sel.kind = "sample";      // на Титане образца на отрыв нет
-    if (onlyEvents()) sel.kind = "event";                               // на голой доске и на остановке - только события
+    if (onlyEvents() && sel.kind !== "state") sel.kind = "event";       // на голой доске и на остановке - события и состояние
     seg("lines", st.l.map(function (x) { return [x.n, "Линия " + x.n]; }), sel.line, function (v) {
-      sel.line = v; ctrlTouched = false; sel.film = null;
+      sel.line = v; ctrlTouched = false; sel.film = null; sel.state = null; sel.stReason = null;
       var cur = reasonItem(sel.reason);
       if (cur && !reasonAvailable(cur)) sel.reason = null;                   // на этой линии такой причины нет
       render();
     });
-    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)) && !(onlyEvents() && k[0] !== "event"); }),
+    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)) && !(onlyEvents() && k[0] !== "event" && k[0] !== "state"); }),
         sel.kind, function (v) { sel.kind = v; render(); });
     var own = customKey();
     var later = own ? "" : " Запись задним числом — сначала укажите время события внизу.";
@@ -350,24 +370,64 @@
     Array.prototype.forEach.call(document.querySelectorAll(".opt"), function (e) { e.hidden = !peel; });
     $("peel-note").hidden = !peel;
     // фото (решение 03.12.2026): запись уйдёт в группу вместе с фото одним сообщением; на отрыв - фото обязательно
-    $("photo-row").hidden = sel.kind === "event";
+    $("photo-row").hidden = sel.kind === "event" || sel.kind === "state";
     if (peel) $("photo").checked = true;
     $("photo").disabled = peel;
     $("box-weight").hidden = sel.mode !== "weight";
     $("box-mass").hidden = sel.mode !== "mass";
     $("box-sample").hidden = !needSample();
     $("mass-label").textContent = (sel.kind === "control" ? "Масса хлыста, " : "Масса образца, ") + massUnit();
-    $("box-meas").hidden = sel.kind === "event";
+    $("box-meas").hidden = sel.kind === "event" || sel.kind === "state";
     // «Учёт» считает замер и образец подтверждением годного выпуска: пока линия ждёт запуска - предупредить (не запрет)
-    $("meas-warn").hidden = sel.kind === "event" || !l.pw;
+    $("meas-warn").hidden = sel.kind === "event" || sel.kind === "state" || !l.pw;
     $("meas-warn").textContent = l.pw ? "На линии " + l.n + " последнее — " + (l.le || "событие без запуска") +
       ", запуска продукции после этого нет. «Учёт» сочтёт замер годным выпуском без записи о запуске: если запуск был, " +
       "сначала запишите его (вкладка «Событие»)." : "";
     $("box-event").hidden = sel.kind !== "event";
+    $("box-state").hidden = sel.kind !== "state";
+    if (sel.kind === "state") renderState();
     if (sel.kind === "event") renderEvent();
     $("error").textContent = "";
     hints();
     refresh();
+  }
+
+  // «Состояние линии» (решение 07.12.2026): что идёт на линии сейчас; для остановки и запуска - причина из справочника
+  var ST_PL = [["lam", "Идёт ламинация"], ["bare", "Идёт брак (голая доска)"], ["stop", "Линия стоит"], ["launch", "Запуск линии"], ["pull", "Протяжка"]];
+  var ST_TI = [["titan", "Идёт Титан"], ["brak", "Идёт брак"], ["stop", "Линия стоит"], ["launch", "Запуск линии"], ["pull", "Протяжка"]];
+  function stReasons(code) {
+    return CAT.filter(function (r) {
+      var n = r[0].toLowerCase();
+      return reasonAvailable(r) && (code === "stop" ? r[1] === "p" && /^(остановка|перезапуск)/.test(n) : n.indexOf("запуск линии после") === 0);
+    }).map(function (r) { return r[0]; });
+  }
+  function renderState() {
+    var opts = titanMode() ? ST_TI : ST_PL;
+    if (!opts.some(function (o) { return o[0] === sel.state; })) sel.state = null;
+    seg("st-seg", opts, sel.state, function (v) { sel.state = v; sel.stReason = null; $("error").textContent = ""; renderState(); });
+    var needs = sel.state === "stop" || sel.state === "launch";
+    $("st-reason-box").hidden = !needs;
+    if (!needs) return;
+    $("st-reason-label").textContent = sel.state === "stop" ? "Причина остановки" : "Какой запуск";
+    var box = $("st-reason");
+    box.textContent = "";
+    [""].concat(stReasons(sel.state)).forEach(function (name) {
+      var o = document.createElement("option");
+      o.value = name; o.textContent = name || "Выберите…";
+      box.appendChild(o);
+    });
+    box.value = sel.stReason || "";
+  }
+  $("st-reason").addEventListener("change", function () { sel.stReason = $("st-reason").value || null; $("error").textContent = ""; });
+  function submitState() {
+    var l = line(), needs = sel.state === "stop" || sel.state === "launch";
+    if (!sel.state) { $("error").textContent = "Выберите, что идёт на линии."; return; }
+    if (needs && !sel.stReason) { $("error").textContent = "Выберите причину: " + (sel.state === "stop" ? "остановки." : "запуска."); $("st-reason").focus(); return; }
+    if (!timeChecked()) return;
+    deliver({
+      v: 1, kind: "state", line: sel.line, state: sel.state, reason: needs ? sel.stReason : "",
+      time: timeMode === "custom" ? $("time").value : "", note: "", ok: false, seen: { p: l.p, w: l.w }
+    });
   }
 
   function chip(name) {
@@ -418,8 +478,10 @@
     var q = $("ev-quick"); q.textContent = "";
     avail().filter(function (it) { return nextNames.indexOf(it[0]) < 0; }).slice(0, 14)
       .forEach(function (it) { q.appendChild(chip(it[0])); });
-    $("box-film").hidden = !evAskFilm();
-    seg("film", [["cut", "Плёнка срезана"], ["keep", "Ламинация продолжается"]], sel.film, function (v) {
+    $("box-film").hidden = !evAskFilm() && !evAskTitan();
+    $("box-film").firstElementChild.textContent = evAskTitan() ? "Что на Титане: выберите ответ" : "Плёнка при браке: выберите ответ";
+    seg("film", evAskTitan() ? [["go", "Пошёл брак"], ["ok", "Идёт годный"]] : [["cut", "Плёнка срезана"], ["keep", "Ламинация продолжается"]],
+        sel.film, function (v) {
       sel.film = v; $("film").classList.remove("bad"); $("error").textContent = ""; renderEvent();
       if (evNeedMeters()) $("ev-len").focus();            // ответили про плёнку - дальше метры
     });
@@ -567,10 +629,10 @@
     var l = line(), fail = function (msg, el) { $("error").textContent = msg; if (el) { el.classList.add("bad"); el.focus(); } };
     if (!sel.reason) return fail("Выберите причину: кнопкой или через поиск.");
     // проверяем сверху вниз, как заполняется форма: сначала плёнка, потом метры
-    if (evAskFilm() && !sel.film) {
+    if ((evAskFilm() || evAskTitan()) && !sel.film) {
       $("film").classList.add("bad");
       $("box-film").scrollIntoView({ block: "center", behavior: "smooth" });
-      return fail("Ответьте: плёнка срезана или ламинация продолжается.");
+      return fail(evAskTitan() ? "Ответьте: пошёл брак или идёт годный." : "Ответьте: плёнка срезана или ламинация продолжается.");
     }
     if (evAskBobbin() && !sel.bc) return fail("Выберите цвет плёнки бобины.", $("bob-color"));
     if (evAskBobbin() && !sel.bf) {
@@ -586,7 +648,7 @@
     deliver({
       v: 1, kind: "event", line: sel.line, reason: sel.reason,
       meters: m ? m.len : null, pieces: m ? m.pcs : null, later: false,
-      film: evAskFilm() ? sel.film : null, note: $("note").value.trim(),
+      film: evAskFilm() || evAskTitan() ? sel.film : null, note: $("note").value.trim(),
       bc: evAskBobbin() ? sel.bc : "", bf: evAskBobbin() ? sel.bf : "",
       combo: "",
       time: timeMode === "custom" ? $("time").value : "",
@@ -607,6 +669,7 @@
     fromButton = false;
     if (sent) return;
     if (sel.kind === "event") return submitEvent();
+    if (sel.kind === "state") return submitState();
     var peel = sel.kind === "peel";
     var required = peel ? [] : [sel.mode === "weight" ? "weight" : "mass", "ctrl"];
     if (needSample()) required.push("sample");
