@@ -55,6 +55,7 @@
   .ho-item { margin-top: 14px; }
   .ho-title { font-size: 15px; margin-bottom: 6px; }
   .ho-item input[type="text"] { margin-top: 6px; }
+  .ho-was { font-size: 13px; opacity: .65; margin-bottom: 6px; }
   .chk { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 15px; }
   .chk input { width: 22px; height: 22px; }
   #shift-over { margin-bottom: 8px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text);
@@ -121,12 +122,12 @@
     </div>
 
     <div id="box-ho" hidden>
-      <div class="info" id="ho-done" hidden></div>
-      <div class="info">Чек-лист приёмки-сдачи смены (форма ПР-2). Заполняет один ОТК — тот, кто принимает смену. Результат уйдёт
-        в тему «ОТК» в группе.</div>
+      <div class="label" id="ho-head"></div>
+      <div class="info" id="ho-info"></div>
       <div id="ho-list"></div>
+      <div class="info" id="ho-given-note" hidden></div>
       <div class="label">Замечания (по желанию)</div>
-      <input type="text" id="ho-note" maxlength="150" autocomplete="off" placeholder="общие замечания принимающего">
+      <input type="text" id="ho-note" maxlength="150" autocomplete="off" placeholder="общие замечания">
     </div>
 
     <div id="box-state" hidden>
@@ -198,7 +199,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 08.12.2026, №27</div>
+  <div id="ver">Версия формы: 08.12.2026, №28</div>
 </main>
 
 <script>
@@ -215,7 +216,7 @@
       var bin = atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
       var bytes = Uint8Array.from(bin, function (c) { return c.charCodeAt(0); });
       var st = JSON.parse(new TextDecoder().decode(bytes));
-      return st && st.v === 1 && st.l && st.l.length ? st : null;
+      return st && st.v === 1 && st.l && (st.l.length || st.ho) ? st : null;
     } catch (e) { return null; }
   }
 
@@ -223,8 +224,10 @@
   var $ = function (id) { return document.getElementById(id); };
   if (!st) { $("f").hidden = true; $("nostate").hidden = false; return; }
 
-  var KINDS = [["control", "Замер"], ["sample", "Образец"], ["peel", "На отрыв"], ["event", "Событие"], ["state", "Состояние линии"], ["handover", "Приём смены"]];
+  var KINDS = [["control", "Замер"], ["sample", "Образец"], ["peel", "На отрыв"], ["event", "Событие"], ["state", "Состояние линии"]];
   var MODES = [["weight", "Вес 1 кв.м"], ["mass", "По массе"]];
+  if (st.ho) { runHandover(); return; }
+
   var sel = { line: st.l[0].n, kind: "control", mode: "weight", reason: null, film: null, state: null, stReason: null };
   var ctrlTouched = false;
 
@@ -325,7 +328,7 @@
   }
 
   function warnings() {
-    if (sel.kind === "state" || sel.kind === "handover") return [];
+    if (sel.kind === "state") return [];
     if (sel.kind === "event") return eventWarnings();
     var out = [], w = weightValue(), c = num("ctrl"), s = num("sample"), p = line().p;
     var r = st.r[base(p)];
@@ -351,7 +354,7 @@
 
   var lastWarnKey = "";
   function refresh() {
-    var w = sel.kind === "event" || sel.kind === "state" || sel.kind === "handover" ? null : weightValue();
+    var w = sel.kind === "event" || sel.kind === "state" ? null : weightValue();
     $("calc").textContent = sel.mode === "mass" && w !== null ? "Вес 1 кв.м: " + ru(w) + " кг (ширина " + line().w + " мм)" : "";
     var list = warnings(), key = list.join("|");
     if (key !== lastWarnKey) { $("ok").checked = false; lastWarnKey = key; }   // значения изменились - подтвердить заново
@@ -363,15 +366,14 @@
   function render() {
     var l = line();
     if (sel.kind === "peel" && isTitan(l.p)) sel.kind = "sample";      // на Титане образца на отрыв нет
-    if (onlyEvents() && sel.kind !== "state" && sel.kind !== "handover") sel.kind = "event";   // на голой доске и на остановке - события, состояние, приём
+    if (onlyEvents() && sel.kind !== "state") sel.kind = "event";       // на голой доске и на остановке - события и состояние
     seg("lines", st.l.map(function (x) { return [x.n, "Линия " + x.n]; }), sel.line, function (v) {
       sel.line = v; ctrlTouched = false; sel.film = null; sel.state = null; sel.stReason = null;
       var cur = reasonItem(sel.reason);
       if (cur && !reasonAvailable(cur)) sel.reason = null;                   // на этой линии такой причины нет
       render();
     });
-    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)) && !(onlyEvents() && k[0] !== "event" && k[0] !== "state" && k[0] !== "handover")
-      && (k[0] !== "handover" || !!st.ho); }),
+    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)) && !(onlyEvents() && k[0] !== "event" && k[0] !== "state"); }),
         sel.kind, function (v) { sel.kind = v; render(); });
     var own = customKey();
     var later = own ? "" : " Запись задним числом — сначала укажите время события внизу.";
@@ -390,24 +392,20 @@
     $("peel-note").hidden = !peel;
     // фото (решение 03.12.2026): запись уйдёт в группу вместе с фото одним сообщением; на отрыв - фото обязательно
     $("photo-row").hidden = sel.kind === "event" || sel.kind === "state";
-    var hov = sel.kind === "handover";                                  // «Приём смены» - не про линию: без линии, времени и комментария
-    $("box-line").hidden = hov; $("box-note").hidden = hov; $("box-time").hidden = hov;
     if (peel) $("photo").checked = true;
     $("photo").disabled = peel;
     $("box-weight").hidden = sel.mode !== "weight";
     $("box-mass").hidden = sel.mode !== "mass";
     $("box-sample").hidden = !needSample();
     $("mass-label").textContent = (sel.kind === "control" ? "Масса хлыста, " : "Масса образца, ") + massUnit();
-    $("box-meas").hidden = sel.kind === "event" || sel.kind === "state" || hov;
+    $("box-meas").hidden = sel.kind === "event" || sel.kind === "state";
     // «Учёт» считает замер и образец подтверждением годного выпуска: пока линия ждёт запуска - предупредить (не запрет)
-    $("meas-warn").hidden = sel.kind === "event" || sel.kind === "state" || hov || !l.pw;
+    $("meas-warn").hidden = sel.kind === "event" || sel.kind === "state" || !l.pw;
     $("meas-warn").textContent = l.pw ? "На линии " + l.n + " последнее — " + (l.le || "событие без запуска") +
       ", запуска продукции после этого нет. «Учёт» сочтёт замер годным выпуском без записи о запуске: если запуск был, " +
       "сначала запишите его (вкладка «Событие»)." : "";
     $("box-event").hidden = sel.kind !== "event";
     $("box-state").hidden = sel.kind !== "state";
-    $("box-ho").hidden = !hov;
-    if (hov) renderHandover();
     if (sel.kind === "state") renderState();
     if (sel.kind === "event") renderEvent();
     $("error").textContent = "";
@@ -415,49 +413,72 @@
     refresh();
   }
 
-  // «Приём смены» (решение 08.12.2026): чек-лист ПР-2; тексты пунктов те же, что в боте (domain.HANDOVER_ITEMS)
-  var HO_ITEMS = ["Весы, цветомер: чистые, в наличии, исправные", "Рабочие инструменты в наличии", "Стол чистый, исправный",
-    "Ячейки и коробки для стикеров, выставочные стенды: чистые, в порядке", "Выставочный стенд и эталонные образцы актуальны",
-    "Документация: бланки заполнены, заготовки в органайзере", "Место ОТК убрано, мусор вынесен"];
-  var hoAns = HO_ITEMS.map(function () { return null; }), hoCom = HO_ITEMS.map(function () { return ""; });
-  function renderHandover() {
-    var done = st.ho && st.ho.d;
-    $("ho-done").hidden = !done;
-    $("ho-done").textContent = done ? "Смену уже принял " + done + ". Второй раз заполнить нельзя; ошибку может отменить принявший в боте." : "";
-    var box = $("ho-list");
-    box.textContent = "";
-    HO_ITEMS.forEach(function (title, i) {
-      var d = document.createElement("div");
-      d.className = "ho-item";
-      var t = document.createElement("div");
-      t.className = "ho-title";
-      t.textContent = (i + 1) + ". " + title;
-      var s = document.createElement("div");
-      s.className = "seg"; s.id = "ho-s" + i;
-      d.appendChild(t); d.appendChild(s);
-      var c = document.createElement("input");
-      c.type = "text"; c.id = "ho-c" + i; c.maxLength = 100; c.autocomplete = "off";
-      c.placeholder = "Что не так (обязательно)"; c.value = hoCom[i]; c.hidden = hoAns[i] !== false;
-      c.addEventListener("input", function () { hoCom[i] = c.value; c.classList.remove("bad"); $("error").textContent = ""; });
-      d.appendChild(c);
-      box.appendChild(d);
-      seg("ho-s" + i, [[true, "Да"], [false, "Нет"]], hoAns[i], function (v) {
-        hoAns[i] = v; $("error").textContent = ""; renderHandover();
-        if (v === false) $("ho-c" + i).focus();
+  // Сдать или принять смену (решение 08.12.2026): чек-лист ПР-2 отдельным экраном; тексты пунктов те же, что в боте
+  // (domain.HANDOVER_ITEMS). st.ho: m - give/take, k - принимающая смена, t - название смены, at - время сдачи, g - её ответы
+  function runHandover() {
+    var HO_ITEMS = ["Весы, цветомер: чистые, в наличии, исправные", "Рабочие инструменты в наличии", "Стол чистый, исправный",
+      "Ячейки и коробки для стикеров, выставочные стенды: чистые, в порядке", "Выставочный стенд и эталонные образцы актуальны",
+      "Документация: бланки заполнены, заготовки в органайзере", "Место ОТК убрано, мусор вынесен"];
+    var ho = st.ho, give = ho.m === "give", g = ho.g;
+    // у принимающего ответы сдающего уже стоят: он подтверждает или поправляет
+    var ans = HO_ITEMS.map(function (_, i) { return g ? g.i[i][0] : null; });
+    var com = HO_ITEMS.map(function (_, i) { return g ? g.i[i][1] : ""; });
+    Array.prototype.forEach.call($("f").children, function (el) { el.hidden = ["box-ho", "error", "send"].indexOf(el.id) < 0; });
+    $("ho-head").textContent = (give ? "Вы сдаёте смену " : "Вы принимаете смену ") + ho.t;
+    $("ho-info").textContent = give
+      ? "Заполните чек-лист. Принимающий подтвердит или поправит его, после этого результат уйдёт в тему «ОТК»."
+      : g ? "Чек-лист сдающей смены: " + g.who + ", " + g.at + ". Проверьте и поправьте, где не так. Результат уйдёт в тему «ОТК»."
+          : "Смена не сдана: заполните чек-лист сами. Результат уйдёт в тему «ОТК».";
+    $("ho-given-note").hidden = !(g && g.n);
+    $("ho-given-note").textContent = g && g.n ? "Замечания сдающего: " + g.n : "";
+    $("ho-note").placeholder = give ? "общие замечания сдающего" : "общие замечания принимающего";
+    $("send").textContent = give ? "Сдать смену" : "Принять смену";
+    function draw() {
+      var box = $("ho-list");
+      box.textContent = "";
+      HO_ITEMS.forEach(function (title, i) {
+        var d = document.createElement("div");
+        d.className = "ho-item";
+        var t = document.createElement("div");
+        t.className = "ho-title";
+        t.textContent = (i + 1) + ". " + title;
+        var s = document.createElement("div");
+        s.className = "seg"; s.id = "ho-s" + i;
+        d.appendChild(t);
+        if (g) {
+          var was = document.createElement("div");
+          was.className = "ho-was";
+          was.textContent = "Сдающий: " + (g.i[i][0] ? "Да" : "Нет — " + g.i[i][1]);
+          d.appendChild(was);
+        }
+        d.appendChild(s);
+        var c = document.createElement("input");
+        c.type = "text"; c.id = "ho-c" + i; c.maxLength = 100; c.autocomplete = "off";
+        c.placeholder = "Что не так (обязательно)"; c.value = com[i]; c.hidden = ans[i] !== false;
+        c.addEventListener("input", function () { com[i] = c.value; c.classList.remove("bad"); $("error").textContent = ""; });
+        c.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); c.blur(); } });
+        d.appendChild(c);
+        box.appendChild(d);
+        seg("ho-s" + i, [[true, "Да"], [false, "Нет"]], ans[i], function (v) {
+          ans[i] = v; $("error").textContent = ""; draw();
+          if (v === false) $("ho-c" + i).focus();
+        });
       });
-    });
-  }
-  function submitHandover() {
-    var fail = function (msg, el) { $("error").textContent = msg; if (el) { el.classList.add("bad"); el.scrollIntoView({ block: "center", behavior: "smooth" }); } };
-    if (st.ho && st.ho.d) return fail("Смену уже принял " + st.ho.d + ".");
-    var items = [];
-    for (var i = 0; i < HO_ITEMS.length; i++) {
-      if (hoAns[i] === null) return fail("Ответьте «Да» или «Нет» по пункту " + (i + 1) + ".", $("ho-s" + i));
-      var c = hoCom[i].trim();
-      if (hoAns[i] === false && !c) return fail("Пункт " + (i + 1) + ": при «Нет» напишите, что не так.", $("ho-c" + i));
-      items.push({ ok: hoAns[i], c: hoAns[i] ? "" : c });
     }
-    deliver({ v: 1, kind: "handover", items: items, note: $("ho-note").value.trim() });
+    draw();
+    $("ho-note").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("ho-note").blur(); } });
+    $("f").addEventListener("submit", function (e) { e.preventDefault(); });
+    $("send").addEventListener("click", function () {
+      var fail = function (msg, el) { $("error").textContent = msg; if (el) { el.classList.add("bad"); el.scrollIntoView({ block: "center", behavior: "smooth" }); } };
+      var items = [];
+      for (var i = 0; i < HO_ITEMS.length; i++) {
+        if (ans[i] === null) return fail("Ответьте «Да» или «Нет» по пункту " + (i + 1) + ".", $("ho-s" + i));
+        var c = com[i].trim();
+        if (ans[i] === false && !c) return fail("Пункт " + (i + 1) + ": при «Нет» напишите, что не так.", $("ho-c" + i));
+        items.push({ ok: ans[i], c: ans[i] ? "" : c });
+      }
+      deliver({ v: 1, kind: "handover", m: ho.m, k: ho.k, g: ho.at || "", items: items, note: $("ho-note").value.trim() });
+    });
   }
 
   // «Состояние линии» (решение 07.12.2026): что идёт на линии сейчас; для остановки и запуска - причина из справочника
@@ -738,7 +759,6 @@
     if (sent) return;
     if (sel.kind === "event") return submitEvent();
     if (sel.kind === "state") return submitState();
-    if (sel.kind === "handover") return submitHandover();
     var peel = sel.kind === "peel";
     var required = peel ? [] : [sel.mode === "weight" ? "weight" : "mass", "ctrl"];
     if (needSample()) required.push("sample");
