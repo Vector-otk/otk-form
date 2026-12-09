@@ -73,6 +73,7 @@
     font-family: inherit; font-size: 18px; font-weight: 600; }
   #preview { margin-top: 12px; padding: 10px; border-radius: 10px; background: var(--card); font: 12px/1.5 ui-monospace, Consolas, monospace;
     white-space: pre-wrap; word-break: break-all; }
+  #line-state { margin-top: 6px; font-size: 14px; font-weight: 600; }
   #ver { margin-top: 20px; text-align: center; font-size: 12px; color: var(--hint); }
   [hidden] { display: none !important; }
 </style>
@@ -89,6 +90,7 @@
     <div class="label">Линия</div>
     <div class="seg" id="lines"></div>
     <div class="info" id="lineinfo"></div>
+    <div id="line-state" hidden></div>
     <div id="bare-info" hidden></div>
     </div>
 
@@ -199,7 +201,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 08.12.2026, №28</div>
+  <div id="ver">Версия формы: 09.12.2026, №29</div>
 </main>
 
 <script>
@@ -385,6 +387,8 @@
       "ламинации после брака» или запуск бобины." + later;
     seg("modes", MODES, sel.mode, function (v) { sel.mode = v; render(); });
     $("lineinfo").textContent = [l.w, l.p, l.c, l.f ? "плёнка " + l.f : ""].filter(Boolean).join(" · ");
+    $("line-state").hidden = !l.sn;                                 // что идёт на линии сейчас (09.12.2026)
+    $("line-state").textContent = l.sn ? "Сейчас на линии " + l.n + ": " + l.sn : "";
     // образец на отрыв (решение 03.12.2026): вес и длина хлыста - по желанию (не подставляем), длина образца и фото обязательны
     var peel = sel.kind === "peel";
     if (!ctrlTouched) $("ctrl").value = l.cl && !peel ? ru(l.cl, 2) : "";
