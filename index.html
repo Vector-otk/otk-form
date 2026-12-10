@@ -65,6 +65,8 @@
   #rv-warn { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
   .seg.bad button { outline: 2px solid var(--err); }
   #calc { margin-top: 8px; font-weight: 600; }
+  #target { margin-top: 4px; font-size: 14px; }
+  #target.off { color: #b45309; font-weight: 600; }
   #warn { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 14px; }
   #warn label { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-weight: 600; }
   #warn input { width: 22px; height: 22px; }
@@ -121,6 +123,7 @@
 
     <div class="info" id="peel-note" hidden>📷 Фото проверки на отрыв обязательно: после отправки пришлите его в чат.</div>
     <div id="calc" aria-live="polite"></div>
+    <div id="target" aria-live="polite" hidden></div>
     </div>
 
     <div id="box-ho" hidden>
@@ -201,7 +204,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 09.12.2026, №29</div>
+  <div id="ver">Версия формы: 10.12.2026, №30</div>
 </main>
 
 <script>
@@ -341,6 +344,17 @@
     return out;
   }
 
+  // целевой вес 1 кв.м (решение 10.12.2026): только подсказка - запись не запрещает и подтверждения не требует
+  function targetHint(w) {
+    var g = line().tg, box = $("target");
+    if (w === null || !g) { box.hidden = true; box.textContent = ""; return; }
+    var dev = w - g[0], off = Math.abs(dev) > g[1] + 1e-9;
+    box.hidden = false;
+    box.className = off ? "off" : "";
+    box.textContent = off ? (dev > 0 ? "Выше" : "Ниже") + " цели " + ru(g[0], 2) + " на " + ru(Math.abs(dev), 2) + " кг (допуск ±" + ru(g[1], 2) + ")"
+                          : "В пределах цели " + ru(g[0], 2) + " ±" + ru(g[1], 2);
+  }
+
   function seg(boxId, items, current, onPick) {
     var box = $(boxId);
     box.textContent = "";
@@ -358,6 +372,7 @@
   function refresh() {
     var w = sel.kind === "event" || sel.kind === "state" ? null : weightValue();
     $("calc").textContent = sel.mode === "mass" && w !== null ? "Вес 1 кв.м: " + ru(w) + " кг (ширина " + line().w + " мм)" : "";
+    targetHint(w);
     var list = warnings(), key = list.join("|");
     if (key !== lastWarnKey) { $("ok").checked = false; lastWarnKey = key; }   // значения изменились - подтвердить заново
     $("warn").hidden = list.length === 0;
