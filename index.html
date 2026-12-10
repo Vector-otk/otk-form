@@ -213,7 +213,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 10.12.2026, №32</div>
+  <div id="ver">Версия формы: 10.12.2026, №33</div>
 </main>
 
 <script>
@@ -346,16 +346,10 @@
   function isElesgo() { return base(line().p) === "ELESGO"; }
   function climateOk() { return isElesgo() && !nsAt(); }        // линия стоит - не нужно (решение 10.12.2026)
   function needClimate() { return sel.kind === "climate" || (sel.kind === "sample" && isElesgo()); }
+  // нормы ОТК не проверяют - только вносят показания прибора; за нормами следит бот (решение 10.12.2026)
   function climateWarnings() {
     if (!needClimate()) return [];
-    var out = [], n = st.cn || { h: [null, null], t: [null, null] };
-    [["Влажность", num("hum"), n.h, " %", 0], ["Температура", num("temp"), n.t, " °C", 1]].forEach(function (x) {
-      var v = x[1], lo = x[2][0], hi = x[2][1], f = function (z) { return x[4] ? z.toFixed(1).replace(".", ",") : String(Math.round(z)); };
-      if (v === null) return;
-      if (lo !== null && lo !== undefined && v < lo) out.push(x[0] + " " + f(v) + x[3] + " ниже нормы (от " + f(lo) + x[3] + ")");
-      else if (hi !== null && hi !== undefined && v > hi) out.push(x[0] + " " + f(v) + x[3] + " выше нормы (до " + f(hi) + x[3] + ")");
-    });
-    var h = num("hum");
+    var out = [], h = num("hum");
     if (h !== null && h > 100) out.push("Влажность больше 100 %");
     return out;
   }
