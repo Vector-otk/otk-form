@@ -66,6 +66,7 @@
   .seg.bad button { outline: 2px solid var(--err); }
   #calc { margin-top: 8px; font-weight: 600; }
   #target { margin-top: 4px; font-size: 14px; }
+  #box-climate .row > div { flex: 1; }
   #target.off { color: #b45309; font-weight: 600; }
   #warn { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 14px; }
   #warn label { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-weight: 600; }
@@ -124,6 +125,14 @@
     <div class="info" id="peel-note" hidden>📷 Фото проверки на отрыв обязательно: после отправки пришлите его в чат.</div>
     <div id="calc" aria-live="polite"></div>
     <div id="target" aria-live="polite" hidden></div>
+    </div>
+
+    <div id="box-climate" hidden>
+      <div class="info" id="climate-info"></div>
+      <div class="row">
+        <div><div class="label">Влажность, %</div><input type="text" inputmode="numeric" id="hum" placeholder="30"></div>
+        <div><div class="label">Температура, °C</div><input type="text" inputmode="decimal" id="temp" placeholder="17,5"></div>
+      </div>
     </div>
 
     <div id="box-ho" hidden>
@@ -204,7 +213,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 10.12.2026, №30</div>
+  <div id="ver">Версия формы: 10.12.2026, №32</div>
 </main>
 
 <script>
@@ -229,7 +238,8 @@
   var $ = function (id) { return document.getElementById(id); };
   if (!st) { $("f").hidden = true; $("nostate").hidden = false; return; }
 
-  var KINDS = [["control", "Замер"], ["sample", "Образец"], ["peel", "На отрыв"], ["event", "Событие"], ["state", "Состояние линии"]];
+  var KINDS = [["control", "Замер"], ["sample", "Образец"], ["peel", "На отрыв"], ["climate", "Влажность и t°"], ["event", "Событие"],
+               ["state", "Состояние линии"]];
   var MODES = [["weight", "Вес 1 кв.м"], ["mass", "По массе"]];
   if (st.ho) { runHandover(); return; }
 
@@ -332,16 +342,35 @@
     return out;
   }
 
+  // влажность и температура при Элесго (решение 10.12.2026): с образцом Элесго и отдельной записью; прибор один на цех
+  function isElesgo() { return base(line().p) === "ELESGO"; }
+  function climateOk() { return isElesgo() && !nsAt(); }        // линия стоит - не нужно (решение 10.12.2026)
+  function needClimate() { return sel.kind === "climate" || (sel.kind === "sample" && isElesgo()); }
+  function climateWarnings() {
+    if (!needClimate()) return [];
+    var out = [], n = st.cn || { h: [null, null], t: [null, null] };
+    [["Влажность", num("hum"), n.h, " %", 0], ["Температура", num("temp"), n.t, " °C", 1]].forEach(function (x) {
+      var v = x[1], lo = x[2][0], hi = x[2][1], f = function (z) { return x[4] ? z.toFixed(1).replace(".", ",") : String(Math.round(z)); };
+      if (v === null) return;
+      if (lo !== null && lo !== undefined && v < lo) out.push(x[0] + " " + f(v) + x[3] + " ниже нормы (от " + f(lo) + x[3] + ")");
+      else if (hi !== null && hi !== undefined && v > hi) out.push(x[0] + " " + f(v) + x[3] + " выше нормы (до " + f(hi) + x[3] + ")");
+    });
+    var h = num("hum");
+    if (h !== null && h > 100) out.push("Влажность больше 100 %");
+    return out;
+  }
+
   function warnings() {
     if (sel.kind === "state") return [];
     if (sel.kind === "event") return eventWarnings();
+    if (sel.kind === "climate") return climateWarnings();
     var out = [], w = weightValue(), c = num("ctrl"), s = num("sample"), p = line().p;
     var r = st.r[base(p)];
     if (w !== null && r && (w < r[0] || w > r[1])) out.push("Вес " + ru(w) + " вне обычных значений (" + ru(r[0]) + "–" + ru(r[1]) + ")");
     if (w !== null && base(p) !== "ELESGO" && w >= 10) out.push("Для этого типа ПД в журнале одна цифра перед запятой");
     if (c !== null && (c < 4 || c > 7)) out.push("Контрольная длина " + ru(c, 2) + " м вне обычных значений (4,0–7,0)");
     if (needSample() && s !== null && s > 1) out.push("Длина образца " + ru(s, 2) + " м больше обычной (до 1,0 м)");
-    return out;
+    return out.concat(climateWarnings());
   }
 
   // целевой вес 1 кв.м (решение 10.12.2026): только подсказка - запись не запрещает и подтверждения не требует
@@ -370,7 +399,7 @@
 
   var lastWarnKey = "";
   function refresh() {
-    var w = sel.kind === "event" || sel.kind === "state" ? null : weightValue();
+    var w = sel.kind === "event" || sel.kind === "state" || sel.kind === "climate" ? null : weightValue();
     $("calc").textContent = sel.mode === "mass" && w !== null ? "Вес 1 кв.м: " + ru(w) + " кг (ширина " + line().w + " мм)" : "";
     targetHint(w);
     var list = warnings(), key = list.join("|");
@@ -383,14 +412,16 @@
   function render() {
     var l = line();
     if (sel.kind === "peel" && isTitan(l.p)) sel.kind = "sample";      // на Титане образца на отрыв нет
-    if (onlyEvents() && sel.kind !== "state") sel.kind = "event";       // на голой доске и на остановке - события и состояние
+    if (sel.kind === "climate" && !climateOk()) sel.kind = onlyEvents() ? "event" : "control";   // только при работающей Элесго
+    if (onlyEvents() && sel.kind !== "state" && sel.kind !== "climate") sel.kind = "event";   // голая доска, остановка: события и состояние
     seg("lines", st.l.map(function (x) { return [x.n, "Линия " + x.n]; }), sel.line, function (v) {
       sel.line = v; ctrlTouched = false; sel.film = null; sel.state = null; sel.stReason = null;
       var cur = reasonItem(sel.reason);
       if (cur && !reasonAvailable(cur)) sel.reason = null;                   // на этой линии такой причины нет
       render();
     });
-    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)) && !(onlyEvents() && k[0] !== "event" && k[0] !== "state"); }),
+    seg("kinds", KINDS.filter(function (k) { return !(k[0] === "peel" && isTitan(l.p)) && !(k[0] === "climate" && !climateOk()) &&
+                                                 !(onlyEvents() && k[0] !== "event" && k[0] !== "state" && k[0] !== "climate"); }),
         sel.kind, function (v) { sel.kind = v; render(); });
     var own = customKey();
     var later = own ? "" : " Запись задним числом — сначала укажите время события внизу.";
@@ -417,9 +448,12 @@
     $("box-mass").hidden = sel.mode !== "mass";
     $("box-sample").hidden = !needSample();
     $("mass-label").textContent = (sel.kind === "control" ? "Масса хлыста, " : "Масса образца, ") + massUnit();
-    $("box-meas").hidden = sel.kind === "event" || sel.kind === "state";
+    $("box-meas").hidden = sel.kind === "event" || sel.kind === "state" || sel.kind === "climate";
+    $("box-climate").hidden = !needClimate();
+    $("climate-info").textContent = (sel.kind === "sample" ? "С образцом Элесго — влажность и температура с прибора. " : "Прибор один на цех. ") +
+      (st.ca ? "Последние: " + st.ca + "." : "");
     // «Учёт» считает замер и образец подтверждением годного выпуска: пока линия ждёт запуска - предупредить (не запрет)
-    $("meas-warn").hidden = sel.kind === "event" || sel.kind === "state" || !l.pw;
+    $("meas-warn").hidden = sel.kind === "event" || sel.kind === "state" || sel.kind === "climate" || !l.pw;
     $("meas-warn").textContent = l.pw ? "На линии " + l.n + " последнее — " + (l.le || "событие без запуска") +
       ", запуска продукции после этого нет. «Учёт» сочтёт замер годным выпуском без записи о запуске: если запуск был, " +
       "сначала запишите его (вкладка «Событие»)." : "";
@@ -637,7 +671,7 @@
   $("ev-search").addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
 
   // Enter / «Далее» / «Перейти» на телефоне - к следующему полю: вес -> длина -> время. Отправляет только кнопка «Отправить»
-  var CHAIN = ["weight", "mass", "ctrl", "sample", "ev-len", "ev-pcs", "note"];
+  var CHAIN = ["weight", "mass", "ctrl", "sample", "hum", "temp", "ev-len", "ev-pcs", "note"];
   function chain() { return CHAIN.filter(function (id) { return !$(id).closest("[hidden]"); }); }
   function hints() {
     chain().forEach(function (id) { $(id).setAttribute("enterkeyhint", "next"); });   // у последнего числа тоже «Далее»: дальше идёт время
@@ -652,7 +686,7 @@
   });
   $("time").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); $("time").blur(); } });
 
-  ["weight", "mass", "ctrl", "sample", "ev-len", "ev-pcs", "note"].forEach(function (id) {
+  ["weight", "mass", "ctrl", "sample", "hum", "temp", "ev-len", "ev-pcs", "note"].forEach(function (id) {
     $(id).addEventListener("input", function () {
       if (id === "ctrl") ctrlTouched = true;
       $(id).classList.remove("bad");
@@ -778,9 +812,11 @@
     if (sent) return;
     if (sel.kind === "event") return submitEvent();
     if (sel.kind === "state") return submitState();
+    if (sel.kind === "climate") return submitClimate();
     var peel = sel.kind === "peel";
     var required = peel ? [] : [sel.mode === "weight" ? "weight" : "mass", "ctrl"];
     if (needSample()) required.push("sample");
+    if (needClimate()) required.push("hum", "temp");
     var optional = peel ? [sel.mode === "weight" ? "weight" : "mass", "ctrl"] : [];
     var bad = required.filter(function (id) { return num(id) === null; })
       .concat(optional.filter(function (id) { return $(id).value.trim() !== "" && num(id) === null; }));
@@ -799,9 +835,24 @@
       ok: warnings().length ? $("ok").checked : false,
       seen: { p: l.p, w: l.w },
       note: $("note").value.trim(),
-      photo: peel || $("photo").checked
+      photo: peel || $("photo").checked,
+      hum: needClimate() ? num("hum") : null,
+      temp: needClimate() ? num("temp") : null
     });
   });
+
+  function submitClimate() {
+    var bad = ["hum", "temp"].filter(function (id) { return num(id) === null; });
+    bad.forEach(function (id) { $(id).classList.add("bad"); });
+    if (bad.length) { $("error").textContent = "Заполните влажность и температуру с прибора."; return; }
+    if (num("hum") > 100) { $("hum").classList.add("bad"); $("error").textContent = "Влажность — не больше 100 %."; return; }
+    if (!timeChecked()) return;
+    if (warnings().length && !$("ok").checked) { $("error").textContent = "Проверьте значения и отметьте «Значения верны»."; return; }
+    var l = line();
+    deliver({ v: 1, kind: "climate", line: sel.line, hum: num("hum"), temp: num("temp"),
+              time: timeMode === "custom" ? $("time").value : "", ok: warnings().length ? $("ok").checked : false,
+              seen: { p: l.p, w: l.w }, note: $("note").value.trim(), photo: $("photo").checked });
+  }
 
   render();
 })();
