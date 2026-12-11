@@ -216,6 +216,7 @@
 
     <div id="warn" hidden>
       <div id="warn-list"></div>
+      <button type="button" class="small" id="fix-line" hidden>Исправить линию</button>
       <label><input type="checkbox" id="ok"> Значения верны</label>
     </div>
 
@@ -224,7 +225,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 11.12.2026, №34</div>
+  <div id="ver">Версия формы: 11.12.2026, №35</div>
 </main>
 
 <script>
@@ -291,9 +292,10 @@
   function titanMode() { var l = line(); return l.m ? l.m === "t" : isTitan(l.p); }
   var TO_TITAN = "переход на Титан", FROM_TITAN = "переход с Титана на ПЛ";
   // доступна ли причина на этой линии: на Титане нет причин про плёнку и «перехода на Титан»; на ПЛ нет «перехода с Титана на ПЛ»
+  // запуск после брака - только своей продукции (11.12.2026): на Титане - «запуск Титана после брака», на ПЛ и Элесго - ламинации
   function reasonAvailable(it) {
-    if (titanMode()) return !it[5] && it[0] !== TO_TITAN;
-    return it[0] !== FROM_TITAN;
+    if (titanMode()) return !it[5] && it[0] !== TO_TITAN && !isRestart(it[0]);
+    return it[0] !== FROM_TITAN && it[0].toLowerCase() !== "запуск титана после брака";
   }
   function avail() { return CAT.filter(reasonAvailable); }
   // причины, по которым ОТК пишут метры (it[4]): брак и технологический отход с плёнкой; протяжка, запуски, переходы - только время
@@ -375,7 +377,22 @@
     if (w !== null && base(p) !== "ELESGO" && w >= 10) out.push("Для этого типа ПД в журнале одна цифра перед запятой");
     if (c !== null && (c < 4 || c > 7)) out.push("Контрольная длина " + ru(c, 2) + " м вне обычных значений (4,0–7,0)");
     if (needSample() && s !== null && s > 1) out.push("Длина образца " + ru(s, 2) + " м больше обычной (до 1,0 м)");
+    if (lookalike(w)) out.push(lookalike(w));
     return out.concat(climateWarnings());
+  }
+
+  // вес вне допуска своей продукции, но в допуске другой - вероятно, не та линия (11.12.2026)
+  var PN = { "ПЛ": "ПЛ", "Титан": "Титан", "ELESGO": "Элесго" };
+  function lookalike(w) {
+    var p = line().p, own = base(p), r = st.r[own];
+    if (w === null || !p || !r || (w >= r[0] && w <= r[1])) return "";
+    var like = Object.keys(PN).filter(function (b) { var q = st.r[b]; return b !== own && q && w >= q[0] && w <= q[1]; });
+    if (!like.length) return "";
+    var names = like.map(function (b) { return PN[b]; }).join(" или ");
+    var ls = st.l.filter(function (x) { return x.n !== sel.line && x.p && like.indexOf(base(x.p)) >= 0; }).map(function (x) { return x.n; });
+    return "Вес " + ru(w) + " похож на " + names + ", а линия " + sel.line + " сейчас на " + PN[own] + " — проверьте линию"
+      + (ls.length ? " (" + names + " сейчас: " + (ls.length === 1 ? "линия " : "линии ") + ls.join(", ") + ")" : "")
+      + ". Если линия верная — отметьте «Значения верны»";
   }
 
   // целевой вес 1 кв.м (решение 10.12.2026): только подсказка - запись не запрещает и подтверждения не требует
@@ -422,6 +439,7 @@
       " м. Если отрыв с этого же куска — уберите длину, иначе плёнка посчитается дважды." : "";
   }
   $("twin-clear").addEventListener("click", function () { $("sample").value = ""; $("error").textContent = ""; refresh(); });
+  $("fix-line").addEventListener("click", function () { $("lines").scrollIntoView({ behavior: "smooth", block: "center" }); });
   $("twin-sep").addEventListener("click", function () { twinSep = twinKey(); $("error").textContent = ""; refresh(); });
 
   var lastWarnKey = "";
@@ -435,6 +453,7 @@
     $("warn").hidden = list.length === 0;
     $("warn-list").textContent = "";
     list.forEach(function (t) { var d = document.createElement("div"); d.textContent = "⚠ " + t; $("warn-list").appendChild(d); });
+    $("fix-line").hidden = !(w !== null && lookalike(w));
   }
 
   function render() {
