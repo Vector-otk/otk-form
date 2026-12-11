@@ -71,6 +71,9 @@
   #warn { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 14px; }
   #warn label { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-weight: 600; }
   #warn input { width: 22px; height: 22px; }
+  #twin { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 14px; }
+  #twin .row { margin-top: 8px; }
+  #twin .row > button { flex: 1; }
   #error { margin-top: 12px; color: var(--err); font-size: 14px; min-height: 20px; }
   #send { width: 100%; min-height: 54px; margin-top: 8px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent);
     font-family: inherit; font-size: 18px; font-weight: 600; }
@@ -118,8 +121,16 @@
     <input type="text" inputmode="decimal" id="ctrl" placeholder="6,02">
 
     <div id="box-sample">
-      <div class="label">Длина образца, м</div>
+      <div class="label" id="sample-label">Длина образца, м</div>
       <input type="text" inputmode="decimal" id="sample" placeholder="0,25">
+      <div class="info" id="peel-len-note" hidden>Указывайте, только если на отрыв отрезали отдельный кусок. С куска образца — не указывать.</div>
+    </div>
+    <div id="twin" hidden>
+      <div id="twin-text"></div>
+      <div class="row">
+        <button type="button" class="small" id="twin-clear">Убрать длину</button>
+        <button type="button" class="small" id="twin-sep">Отдельный кусок</button>
+      </div>
     </div>
 
     <div class="info" id="peel-note" hidden>📷 Фото проверки на отрыв обязательно: после отправки пришлите его в чат.</div>
@@ -213,7 +224,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 10.12.2026, №33</div>
+  <div id="ver">Версия формы: 11.12.2026, №34</div>
 </main>
 
 <script>
@@ -391,8 +402,31 @@
     });
   }
 
+  // отрыв с длиной, а на линии за 20 мин до него был образец без отрыва - тот же кусок? (решение 11.12.2026)
+  var twinSep = "";                               // «Отдельный кусок» выбран для этого образца, длины и времени
+  function keyDate(k) { return new Date(k.replace(" ", "T")); }
+  function nowKey() {
+    var d = new Date();
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+  function twinKey() {
+    var ps = line().ps, s = num("sample");
+    if (sel.kind !== "peel" || !ps || s === null || !needSample()) return "";
+    var at = customKey() || nowKey(), gap = (keyDate(at) - keyDate(ps[0])) / 60000;
+    return gap >= 0 && gap <= 20 ? ps[0] + "|" + s + "|" + at : "";
+  }
+  function showTwin() {
+    var k = twinKey(), ps = line().ps;
+    $("twin").hidden = !k || twinSep === k;
+    $("twin-text").textContent = k ? "⚠ На линии " + sel.line + " в " + ps[0].slice(11) + " был образец " + ru(ps[1], 2) +
+      " м. Если отрыв с этого же куска — уберите длину, иначе плёнка посчитается дважды." : "";
+  }
+  $("twin-clear").addEventListener("click", function () { $("sample").value = ""; $("error").textContent = ""; refresh(); });
+  $("twin-sep").addEventListener("click", function () { twinSep = twinKey(); $("error").textContent = ""; refresh(); });
+
   var lastWarnKey = "";
   function refresh() {
+    showTwin();
     var w = sel.kind === "event" || sel.kind === "state" || sel.kind === "climate" ? null : weightValue();
     $("calc").textContent = sel.mode === "mass" && w !== null ? "Вес 1 кв.м: " + ru(w) + " кг (ширина " + line().w + " мм)" : "";
     targetHint(w);
@@ -431,6 +465,9 @@
     $("line-state").textContent = l.sn ? "Сейчас на линии " + l.n + ": " + l.sn : "";
     // образец на отрыв (решение 03.12.2026): вес и длина хлыста - по желанию (не подставляем), длина образца и фото обязательны
     var peel = sel.kind === "peel";
+    // на отрыв (решение 11.12.2026): длина отрезка - только если отрезали отдельный кусок
+    $("sample-label").textContent = peel ? "Длина отрезка, м (по желанию)" : "Длина образца, м";
+    $("peel-len-note").hidden = !peel;
     if (!ctrlTouched) $("ctrl").value = l.cl && !peel ? ru(l.cl, 2) : "";
     Array.prototype.forEach.call(document.querySelectorAll(".opt"), function (e) { e.hidden = !peel; });
     $("peel-note").hidden = !peel;
@@ -809,14 +846,21 @@
     if (sel.kind === "climate") return submitClimate();
     var peel = sel.kind === "peel";
     var required = peel ? [] : [sel.mode === "weight" ? "weight" : "mass", "ctrl"];
-    if (needSample()) required.push("sample");
+    if (needSample() && !peel) required.push("sample");
     if (needClimate()) required.push("hum", "temp");
-    var optional = peel ? [sel.mode === "weight" ? "weight" : "mass", "ctrl"] : [];
+    var optional = peel ? [sel.mode === "weight" ? "weight" : "mass", "ctrl", "sample"] : [];
     var bad = required.filter(function (id) { return num(id) === null; })
       .concat(optional.filter(function (id) { return $(id).value.trim() !== "" && num(id) === null; }));
     bad.forEach(function (id) { $(id).classList.add("bad"); });
     if (bad.length) { $("error").textContent = "Заполните выделенные поля положительными числами."; return; }
+    if (peel && sel.mode === "mass" && num("mass") !== null && num("sample") === null) {
+      $("sample").classList.add("bad");
+      $("error").textContent = "Вес по массе без длины отрезка не посчитать — введите вес 1 кв.м или длину.";
+      return;
+    }
     if (!timeChecked()) return;
+    var tk = twinKey();
+    if (tk && twinSep !== tk) { showTwin(); $("error").textContent = "Отрыв с куска образца или отдельный кусок? Нажмите кнопку под длиной."; return; }
     if (warnings().length && !$("ok").checked) { $("error").textContent = "Проверьте значения и отметьте «Значения верны»."; return; }
     var l = line();
     deliver({
@@ -830,6 +874,7 @@
       seen: { p: l.p, w: l.w },
       note: $("note").value.trim(),
       photo: peel || $("photo").checked,
+      sep: !!tk,
       hum: needClimate() ? num("hum") : null,
       temp: needClimate() ? num("temp") : null
     });
