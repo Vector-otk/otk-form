@@ -198,6 +198,10 @@
           <input type="text" inputmode="numeric" id="ev-pcs" placeholder="1" maxlength="3" style="max-width:110px">
         </div>
       </div>
+      <div id="box-pw" hidden>
+        <div class="label">Ширина брака: если брак только на одной части распила, выберите её</div>
+        <div class="seg" id="pw"></div>
+      </div>
     </div>
 
     <div id="box-note">
@@ -225,7 +229,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 11.12.2026, №35</div>
+  <div id="ver">Версия формы: 18.12.2026, №36</div>
 </main>
 
 <script>
@@ -329,6 +333,19 @@
   function onlyEvents() { return bareLine() || !!nsAt(); }
   // запуск ламинации после брака (старое название - «запуск после брака»): плёнка есть - метры отмотки, без вопроса о срезе
   function isRestart(name) { var n = String(name || "").trim().toLowerCase(); return n === "запуск ламинации после брака" || n === "запуск после брака"; }
+  // брак только одной части распила (18.12.2026): ширины - из справочника распилов журнала (reasons.js), меньше ПД линии
+  var CUTS = (window.REASONS && window.REASONS.cuts) || [];
+  function partList() {
+    var w = parseInt(line().w, 10);
+    var out = [];                                        // в справочнике бывают «комби», «050», порядок не по возрастанию
+    CUTS.forEach(function (c) {
+      var n = /^\d+$/.test(String(c).trim()) ? parseInt(c, 10) : 0;
+      if (n > 0 && (!w || n < w) && out.indexOf(String(n)) < 0) out.push(String(n));
+    });
+    return out.sort(function (a, b) { return a - b; });
+  }
+  function evAskPart() { var r = reasonItem(sel.reason); return !!r && (r[1] === "b" || r[1] === "t") && partList().length > 0; }
+  function evPart() { return evAskPart() && partList().indexOf(sel.pw) >= 0 ? sel.pw : ""; }
   function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && r[4] === 1 && !titanMode() && !(bareLine() && r[1] === "b" && !isRestart(r[0])); }
   // Титан: про причину брака спрашиваем «Пошёл брак / Идёт годный» (решение 07.12.2026; причины - как в боте)
   function evAskTitan() {
@@ -632,7 +649,7 @@
     ["ev-len", "ev-pcs"].forEach(function (id) { $(id).value = ""; $(id).classList.remove("bad"); });
   }
   function setReason(name) {
-    sel.reason = name; sel.film = null; $("ev-search").value = ""; $("ev-list").hidden = true;
+    sel.reason = name; sel.film = null; sel.pw = ""; $("ev-search").value = ""; $("ev-list").hidden = true;
     clearEventFields();
     $("error").textContent = "";
     render();
@@ -678,6 +695,12 @@
       if (evNeedMeters()) $("ev-len").focus();            // ответили про плёнку - дальше метры
     });
     $("box-meters").hidden = !evNeedMeters();
+    $("box-pw").hidden = !evAskPart();
+    if (evAskPart()) {
+      seg("pw", [["", "Вся ширина (" + line().w + ")"]].concat(partList().map(function (c) { return [c, c]; })), evPart(), function (v) {
+        sel.pw = v; renderEvent();
+      });
+    }
     var ab = evAskBobbin();
     $("box-bobbin").hidden = !ab;
     if (ab) {
@@ -701,7 +724,7 @@
     }
   }
   $("bob-color").addEventListener("change", function () { sel.bc = this.value; this.classList.remove("bad"); $("error").textContent = ""; });
-  $("ev-clear").addEventListener("click", function () { sel.reason = null; sel.film = null; clearEventFields(); render(); });
+  $("ev-clear").addEventListener("click", function () { sel.reason = null; sel.film = null; sel.pw = ""; clearEventFields(); render(); });
   $("ev-search").addEventListener("input", function () {
     var t = $("ev-search").value.trim().toLowerCase(), box = $("ev-list");
     box.textContent = "";
@@ -841,7 +864,7 @@
       v: 1, kind: "event", line: sel.line, reason: sel.reason,
       meters: m ? m.len : null, pieces: m ? m.pcs : null, later: false,
       film: evAskFilm() || evAskTitan() ? sel.film : null, note: $("note").value.trim(),
-      bc: evAskBobbin() ? sel.bc : "", bf: evAskBobbin() ? sel.bf : "",
+      bc: evAskBobbin() ? sel.bc : "", bf: evAskBobbin() ? sel.bf : "", pw: evPart(),
       combo: "",
       time: timeMode === "custom" ? $("time").value : "",
       ok: warnings().length ? $("ok").checked : false,
