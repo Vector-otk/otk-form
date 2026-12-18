@@ -37,6 +37,8 @@
   input.bad { border-color: var(--err); }
   .row { display: flex; gap: 8px; align-items: stretch; }
   .row input { flex: 1; }
+  .row select { flex: 1; min-width: 0; }
+  .rlabel { flex: 0 0 34%; align-self: center; font-size: 15px; }
   .small { min-height: 48px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--card); color: var(--text); font: inherit; }
   .small[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
   input.dim { color: var(--hint); }
@@ -188,8 +190,14 @@
       </div>
       <div id="box-bobbin" hidden>
         <div class="label">Плёнка бобины: проверьте цвет и ширину</div>
-        <select id="bob-color"></select>
-        <div class="seg" id="bob-film" style="margin-top:8px"></div>
+        <div class="row">
+          <select id="bob-color"></select>
+          <select id="bob-film"></select>
+        </div>
+      </div>
+      <div id="box-pw" class="row" hidden style="margin-top:12px">
+        <div class="rlabel">Ширина брака</div>
+        <select id="pw"></select>
       </div>
       <div id="box-meters" hidden>
         <div class="label">Метры: длина отрезка, м и число отрезков</div>
@@ -197,10 +205,6 @@
           <input type="text" inputmode="decimal" id="ev-len" placeholder="1,2">
           <input type="text" inputmode="numeric" id="ev-pcs" placeholder="1" maxlength="3" style="max-width:110px">
         </div>
-      </div>
-      <div id="box-pw" hidden>
-        <div class="label">Ширина брака (если брак только на одной части распила)</div>
-        <select id="pw"></select>
       </div>
     </div>
 
@@ -229,7 +233,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 18.12.2026, №37</div>
+  <div id="ver">Версия формы: 18.12.2026, №38</div>
 </main>
 
 <script>
@@ -344,7 +348,8 @@
     });
     return out.sort(function (a, b) { return a - b; });
   }
-  function evAskPart() { var r = reasonItem(sel.reason); return !!r && (r[1] === "b" || r[1] === "t") && partList().length > 0; }
+  // ширина - только там, где спрашивают метры и число отрезков (решение 18.12.2026)
+  function evAskPart() { var r = reasonItem(sel.reason); return !!r && (r[1] === "b" || r[1] === "t") && evNeedMeters() && partList().length > 0; }
   function evPart() { return evAskPart() && partList().indexOf(sel.pw) >= 0 ? sel.pw : ""; }
   function evNeedMeters() { var r = reasonItem(sel.reason); return !!r && r[4] === 1 && !titanMode() && !(bareLine() && r[1] === "b" && !isRestart(r[0])); }
   // Титан: про причину брака спрашиваем «Пошёл брак / Идёт годный» (решение 07.12.2026; причины - как в боте)
@@ -699,7 +704,7 @@
     if (evAskPart()) {
       var ps = $("pw");                                  // выпадающий список: ряд кнопок занимал пол-экрана телефона
       ps.textContent = "";
-      [["", "Вся ширина (" + line().w + ")"]].concat(partList().map(function (c) { return [c, "Только " + c + " мм"]; })).forEach(function (it) {
+      [["", "Вся (" + line().w + " мм)"]].concat(partList().map(function (c) { return [c, "Только " + c + " мм"]; })).forEach(function (it) {
         var o = document.createElement("option");
         o.value = it[0]; o.textContent = it[1];
         ps.appendChild(o);
@@ -723,12 +728,18 @@
         s.appendChild(o);
       });
       s.value = sel.bc;
-      seg("bob-film", FILMS.map(function (w) { return [w, w]; }), sel.bf, function (v) {
-        sel.bf = v; $("bob-film").classList.remove("bad"); $("error").textContent = ""; renderEvent();
+      var f = $("bob-film");                             // ширина плёнки - рядом с цветом, в той же строке
+      f.textContent = "";
+      [""].concat(FILMS).forEach(function (w) {
+        var o = document.createElement("option");
+        o.value = w; o.textContent = w || "— ширина —";
+        f.appendChild(o);
       });
+      f.value = sel.bf;
     }
   }
   $("pw").addEventListener("change", function () { sel.pw = this.value; });
+  $("bob-film").addEventListener("change", function () { sel.bf = this.value; this.classList.remove("bad"); $("error").textContent = ""; });
   $("bob-color").addEventListener("change", function () { sel.bc = this.value; this.classList.remove("bad"); $("error").textContent = ""; });
   $("ev-clear").addEventListener("click", function () { sel.reason = null; sel.film = null; sel.pw = ""; clearEventFields(); render(); });
   $("ev-search").addEventListener("input", function () {
@@ -856,10 +867,7 @@
       return fail(evAskTitan() ? "Ответьте: пошёл брак или идёт годный." : "Ответьте: плёнка срезана или ламинация продолжается.");
     }
     if (evAskBobbin() && !sel.bc) return fail("Выберите цвет плёнки бобины.", $("bob-color"));
-    if (evAskBobbin() && !sel.bf) {
-      $("bob-film").classList.add("bad");
-      return fail("Выберите ширину плёнки бобины.");
-    }
+    if (evAskBobbin() && !sel.bf) return fail("Выберите ширину плёнки бобины.", $("bob-film"));
     var m = evMeters();
     if (evNeedMeters() && !m) {
       return fail("Укажите длину отрезка, м и число отрезков.", num("ev-len") === null ? $("ev-len") : $("ev-pcs"));
