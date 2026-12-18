@@ -199,8 +199,8 @@
         </div>
       </div>
       <div id="box-pw" hidden>
-        <div class="label">Ширина брака: если брак только на одной части распила, выберите её</div>
-        <div class="seg" id="pw"></div>
+        <div class="label">Ширина брака (если брак только на одной части распила)</div>
+        <select id="pw"></select>
       </div>
     </div>
 
@@ -229,7 +229,7 @@
     <div id="preview" hidden></div>
   </form>
   <!-- Версия страницы: при каждом изменении файла увеличивать номер и дату, чтобы на скриншоте было видно, какая форма открыта -->
-  <div id="ver">Версия формы: 18.12.2026, №36</div>
+  <div id="ver">Версия формы: 18.12.2026, №37</div>
 </main>
 
 <script>
@@ -697,9 +697,14 @@
     $("box-meters").hidden = !evNeedMeters();
     $("box-pw").hidden = !evAskPart();
     if (evAskPart()) {
-      seg("pw", [["", "Вся ширина (" + line().w + ")"]].concat(partList().map(function (c) { return [c, c]; })), evPart(), function (v) {
-        sel.pw = v; renderEvent();
+      var ps = $("pw");                                  // выпадающий список: ряд кнопок занимал пол-экрана телефона
+      ps.textContent = "";
+      [["", "Вся ширина (" + line().w + ")"]].concat(partList().map(function (c) { return [c, "Только " + c + " мм"]; })).forEach(function (it) {
+        var o = document.createElement("option");
+        o.value = it[0]; o.textContent = it[1];
+        ps.appendChild(o);
       });
+      ps.value = evPart();
     }
     var ab = evAskBobbin();
     $("box-bobbin").hidden = !ab;
@@ -723,6 +728,7 @@
       });
     }
   }
+  $("pw").addEventListener("change", function () { sel.pw = this.value; });
   $("bob-color").addEventListener("change", function () { sel.bc = this.value; this.classList.remove("bad"); $("error").textContent = ""; });
   $("ev-clear").addEventListener("click", function () { sel.reason = null; sel.film = null; sel.pw = ""; clearEventFields(); render(); });
   $("ev-search").addEventListener("input", function () {
